@@ -1,0 +1,28 @@
+# Sonrai · 极空间 Z4 Pro 部署模板（x86_64 → amd64 镜像）
+# 用法：改好下面路径后 docker compose -f docker-compose.zspace.yml up -d
+# 或粘贴到极空间 Docker「编排 / Compose」界面。
+
+services:
+  sonrai:
+    # Z4 Pro 用 amd64 镜像；可直接从 Docker Hub 拉取，或导入 Release 附件里的 sonrai-amd64.tar
+    image: nifanle7/sonrai:latest
+    container_name: sonrai
+    restart: unless-stopped
+    ports:
+      - "4535:4535"
+    environment:
+      TZ: Asia/Shanghai
+      SONRAI_LOG_LEVEL: info
+      SONRAI_TRANSCODE_MAX_CONCURRENCY: "2"   # 转码并发槽，默认2控内存；多人同听可调到4
+      SONRAI_SCAN_POLL_INTERVAL: 5m   # NAS 网络挂载收不到 inotify 时的轮询降级
+    volumes:
+      # ==== 按极空间实际路径修改（左边宿主机，右边容器内固定）====
+      - /volume1/docker/sonrai/data:/data          # 数据库/封面/进度，必须可写
+      - /volume1/music:/music:ro                   # 音乐库（只读）
+      - /volume1/audiobooks:/books:ro              # 有声书库（只读，可删这行）
+    healthcheck:
+      test: ["CMD", "sonrai", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3

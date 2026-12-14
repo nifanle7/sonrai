@@ -1,0 +1,257 @@
+# Sonrai
+
+> 自托管音乐 + 有声书服务器与流媒体服务 —— 跑在你自己硬件上的 Apple Music + Audible。
+
+零云依赖、单容器、单数据卷。默认只读你的媒体文件。
+
+源码与发布：<https://github.com/nifanle7/sonrai> · 许可：AGPL-3.0
+
+---
+
+
+## 这是什么软件
+
+Sonrai 把 NAS 或任何一台常开的电脑上的**音乐**和**有声书**，变成一套私人流媒体的开源免费软件。电脑、手机、平板、车机 —— 任何浏览器打开就用。它是「跑在你自己硬件上的 Apple Music + Audible」。
+
+**几个关键特征：**
+
+- 🧩 **书乐同库**：同时支持音乐和有声书，共用同一套账号、权限、主题、播放器与曲库扫描。
+- 🐳 **Docker 部署**：官方多架构镜像、单容器 + 单数据卷、内置 FFmpeg，不需要 Redis/Postgres/MongoDB。`docker compose up -d` 即可开跑。
+- 🎧 **体验优先**：精致的全屏沉浸播放页、逐行滚动歌词、车机方向盘实体键控制 —— 目标是像商业流媒体，而不是后台管理面板。
+- 🔌 **开放生态**：兼容 Subsonic / OpenSubsonic API（含 books / chapters / bookmarks 扩展），Symfonium、DSub 等既有客户端可直接连。
+
+**适合谁：** NAS 机主 / 自托管玩家、想给家人开独立账号的家庭、通勤与自驾族、喜欢听书的用户。
+
+
+## 功能一览
+
+### 🎵 音乐
+
+- **曲库扫描**：递归导入多目录、多内容类型。
+- **串流与转码**：能直出就直出原文件，否则按配置用 FFmpeg 转 Opus/MP3；支持无缝播放。
+- **浏览与发现**：首页模块可自定义，支持心动模式。
+- **歌单**：支持歌单管理和智能歌单。
+- **歌词**：支持歌词滚动展示，包括车机端天际屏。
+
+### 📚 有声书
+
+- **断点续听**：服务端存储用户进度，刷新页面、换浏览器、换设备，都从同一秒继续。
+- **倍速播放**：支持 0.5–3.5x 倍速播放。
+- **睡眠定时**：分钟档 / 本章结束；到点淡出 3 秒再暂停并保存真实位置。
+- **书签与书架**：任意时刻打点命名、跳转、导出；书架/系列/作者视图，未开始 / 进行中 / 已听完状态与进度环。
+
+### 📱 多端体验
+
+- **三种布局一套代码**：桌面浏览器、移动浏览器、车机浏览器自适应。
+- **全屏沉浸播放页**：专辑墙/歌词/队列可全屏。
+
+
+### 🔌 生态与 API
+
+- **Subsonic / OpenSubsonic**：支持开放协议。第三方客户端 Symfonium / DSub / musicCP / Audiobook Shell 用 `用户名 + 密码` 或个人 API Key 直连 `http://<NAS>:4535`。
+
+## 快速开始
+
+按使用场景选择：**本机部署**（电脑 / 小主机 / 服务器）或 **NAS 部署**（群晖 / 极空间 / 威联通等）。
+
+### 本机部署（电脑 / 服务器）
+
+适合个人电脑、Mac mini、Linux 小主机，或想先快速体验的用户。
+
+**方式 A：Docker Compose**
+
+```bash
+mkdir -p sonrai && cd sonrai
+curl -O https://raw.githubusercontent.com/nifanle7/sonrai/main/deploy/docker-compose.yml
+# 修改 compose 里的 /volume1/music、/volume1/audiobooks 为你自己的媒体目录
+docker compose up -d
+```
+
+或直接保存下面的 `docker-compose.yml` 后执行 `docker compose up -d`：
+
+```yaml
+services:
+  sonrai:
+    image: nifanle7/sonrai:latest        # 多架构：amd64 / arm64 / armv7
+    container_name: sonrai
+    restart: unless-stopped
+    ports:
+      - "4535:4535"
+    environment:
+      TZ: Asia/Shanghai
+      SONRAI_LOG_LEVEL: info
+      SONRAI_SCAN_POLL_INTERVAL: 5m
+    volumes:
+      - /path/to/music:/music:ro          # 改成你的音乐目录
+      - /path/to/audiobooks:/books:ro     # 改成你的有声书目录（可省略）
+      - ./data:/data                      # 数据库、封面、进度、日志
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "sonrai", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+```
+
+**方式 B：本地一键脚本（开发 / 试用）**
+
+```bash
+./scripts/dev.sh            # 构建、启动并挂载 fixture 示例曲库
+./scripts/dev.sh --fresh    # 清空数据重新初始化
+./scripts/stop.sh           # 停止服务
+```
+
+访问 http://localhost:4535，演示账号 `admin / sonrai-demo`（仅本地演示）。可用 `PORT`、`MUSIC_DIR`、`BOOK_DIR` 覆盖默认值。
+
+**方式 C：单二进制**
+
+```bash
+./sonrai serve    # 默认 :4535，数据目录 ./data（SONRAI_DATA_DIR 可改）
+```
+
+启动后打开 `http://localhost:4535`，按首启向导创建管理员并添加媒体目录。
+
+### NAS 部署（群晖 / 极空间 / 威联通等）
+
+Sonrai 专为 NAS 常驻运行设计：单容器 + 单数据卷，无需额外数据库。
+
+**方式 A：Docker Compose（推荐）**
+
+NAS 支持Docker Compose 编排时，可直接把下面 YAML 粘贴进去。
+
+
+```yaml
+services:
+  sonrai:
+    image: nifanle7/sonrai:latest
+    container_name: sonrai
+    restart: unless-stopped
+    ports:
+      - "4535:4535"
+    environment:
+      TZ: Asia/Shanghai
+      SONRAI_SCAN_POLL_INTERVAL: 5m      # NFS/SMB 收不到事件时自动轮询
+    volumes:
+      - /volume1/docker/sonrai/data:/data     # 数据目录，必须可写
+      - /volume1/music:/music:ro              # 音乐（只读）
+      - /volume1/audiobooks:/books:ro         # 有声书（只读，可省略）
+    healthcheck:
+      test: ["CMD", "sonrai", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+```
+
+
+**方式 B：NAS 图形界面**
+
+1. 在 NAS 的 Docker 应用（群晖 Container Manager / 极空间 Docker / 威联通 Container Station）中拉取镜像 `nifanle7/sonrai:latest`。
+2. 创建容器，映射端口 `4535:4535`，挂载：
+   | 宿主机路径 | 容器路径 | 权限 |
+   |---|---|---|
+   | `/volume1/docker/sonrai/data` | `/data` | 读写 |
+   | `/volume1/music` | `/music` | 只读 |
+   | `/volume1/audiobooks` | `/books` | 只读（可选） |
+
+3. 环境变量加 `TZ=Asia/Shanghai`、`SONRAI_SCAN_POLL_INTERVAL=5m`。
+4. 勾选「自动重启 / restart unless-stopped」后启动。
+
+**方式 C：SSH 命令**
+
+```bash
+docker run -d --name sonrai --restart unless-stopped \
+  -p 4535:4535 -e TZ=Asia/Shanghai \
+  -e SONRAI_SCAN_POLL_INTERVAL=5m \
+  -v /volume1/docker/sonrai/data:/data \
+  -v /volume1/music:/music:ro \
+  -v /volume1/audiobooks:/books:ro \
+  nifanle7/sonrai:latest
+```
+
+**完成后**：浏览器打开 `http://<NAS_IP>:4535`，创建管理员并添加曲库。**曲库路径填容器内路径 `/music`、`/books`**，不是 NAS 宿主机路径。
+
+> - 镜像在 Docker Hub (`nifanle7/sonrai`) 与 GHCR (`ghcr.io/nifanle7/sonrai`)，支持 amd64 / arm64 / armv7，拉取时自动匹配架构；无法直连时可配置 NAS 镜像加速器，或下载 Release 的离线 tar 用「导入镜像 / `docker load`」。
+> - 常见坑：`/data` 必须是读写挂载；曲库目录需容器可读；NFS/SMB 挂载收不到文件事件时默认每 5 分钟轮询扫描。
+
+## 日常使用
+
+- **跨设备听书**：进度存服务端，手机 / 电脑 / 车机随时续听。
+- **第三方客户端**：Symfonium / DSub / musicCP / Audiobook Shell 填 `http://<NAS>:4535` + 账号密码或 API Key（不支持 token+salt 登录）。
+- **分享**：歌单 / 专辑 / 书可生成带密码和有效期的链接；书默认只试听第一章。
+
+常用命令：
+
+```bash
+sonrai scan --mode full      # 手动全量扫描
+sonrai doctor --report       # 一键诊断
+sonrai backup                # 备份 DB / 配置 / 进度
+sonrai import --from navidrome <db>          # 从 Navidrome 迁移
+sonrai import --from audiobookshelf <目录>   # 从 Audiobookshelf 迁移
+```
+
+## 配置参考
+
+优先级：命令行参数 > `SONRAI_*` 环境变量 > `$DATA_DIR/sonrai.toml` > 默认值。
+
+| 配置项 | 环境变量 | 默认 | 说明 |
+|---|---|---|---|
+| 数据目录 | `SONRAI_DATA_DIR` | 可执行文件同级 `data` | DB、封面缓存、日志、备份 |
+| 端口 / 监听 | `SONRAI_PORT` / `SONRAI_HOST` | `4535` / `0.0.0.0` | |
+| 子路径 | `SONRAI_BASE_URL` | 空 | 反代子路径部署 |
+| 日志级别 | `SONRAI_LOG_LEVEL` | `info` | |
+| 扫描 | `SONRAI_SCAN_ON_START` / `SONRAI_SCAN_INTERVAL` | `true` / 关闭 | 启动扫描 / 定时全量 |
+| 轮询降级 | `SONRAI_SCAN_POLL_INTERVAL` | `5m` | NFS/SMB 收不到事件时 |
+| 文件监听 | `SONRAI_WATCH_ENABLED` | `true` | |
+| 转码并发 | `SONRAI_TRANSCODE_MAX_CONCURRENCY` | `2` | |
+| FFmpeg / FFprobe | `SONRAI_FFMPEG_PATH` / `SONRAI_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | 镜像已内置 |
+| 元数据富化 | `SONRAI_ENRICH_ENABLED` | `false` | 默认零外呼 |
+
+完整配置见 `apps/server/internal/config/config.go` 与 `deploy/.env.example`。
+
+## 升级 / 回滚 / 备份
+
+- **升级**：改 compose 里的镜像 tag → `docker compose up -d`；迁移前自动落 `.pre-migration` 备份。
+- **回滚**：改回旧 tag 再起；生产环境建议固定版本 tag。
+- **备份**：拷贝 `DATA_DIR` 即等价备份，或用 `sonrai backup` 生成一致性快照。
+- **迁移**：支持从 Navidrome / Audiobookshelf 一次性导入进度、收藏与书签。
+
+## 开发
+
+```bash
+make build        # 前端 → 内嵌 → 后端单二进制（bin/sonrai）
+make dev-web      # 前端热更新（:5173 代理到 :4535 后端）
+make run          # 本机跑（数据目录 ./data）
+make docker       # 当前架构镜像
+make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
+```
+
+测试曲库：`fixture/make-fixture.sh` 生成，`fixture/smoke.sh` 冒烟测试。
+
+
+## 常见问题
+
+**Q：必须挂两个目录（音乐 + 有声书）吗？**
+不用。只挂音乐或只挂有声书都能开箱运行，首启向导里按实际声明内容类型即可。
+
+**Q：`.aax` / Audible 加密书能听吗？**
+不能，这是刻意的安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
+
+**Q：第三方客户端登录为什么失败？**
+Sonrai 不支持 Subsonic 的 `token+salt`（md5）登录（服务端不存明文口令）。请在客户端改用明文密码或设置页生成的 API Key。
+
+**Q：换设备/重装后进度会丢吗？**
+不会。进度与书签存在 `DATA_DIR` 的数据库中，拷贝整个 `DATA_DIR` 即等价备份。也可以用 `sonrai progress export/import` 按用户迁移。
+
+**Q：元数据会被写回我的文件吗？**
+不会。歌词校正、进度、书签一律存服务端；富化结果只写服务端库，默认零外部请求。
+
+
+## 许可
+
+AGPL-3.0。商标与品牌策略另行声明。

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sonrai - Signal Spine, Sunset">
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="20" y1="28" x2="108" y2="100">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#ff5e7e"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0" stop-color="#ff7a59" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ff7a59" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="#0d0f14"/>
+  <rect width="128" height="128" rx="28" fill="url(#halo)"/>
+  <path d="M14 64 L26 64 L40 32 L54 96 L64 64 L74 32 L88 96 L102 64 L114 64"
+        fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="64" r="5" fill="#0d0f14" stroke="url(#g)" stroke-width="3"/>
+</svg>

@@ -1,0 +1,129 @@
+/* Sonrai 设计系统 token（VIS-01）· 暗色优先 · 6 套主题中的 2 套内置（M0）
+   主题通过 html[data-theme] 切换，即时生效无需刷新（VIS-02②）。 */
+
+:root,
+html[data-theme='midnight'] {
+  --bg-0: #0b0d12; --bg-1: #12151d; --bg-2: #1a1e29; --bg-3: #232838;
+  --text-1: #f2f4f8; --text-2: #aab2c5; --text-3: #8b94a8;
+  --accent: #7c5cff; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #2dd4bf; --danger: #ff5c7a; --heart: #ff4d6d;
+  --ring: rgba(124, 92, 255, 0.55);
+  --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
+  --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.55), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme='paper'] {
+  --bg-0: #f6f4ee; --bg-1: #fffdf7; --bg-2: #efece2; --bg-3: #e3dece;
+  --text-1: #201d17; --text-2: #5c5648; --text-3: #6d6653;
+  --accent: #b4622d; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #3f7d6a; --danger: #b3402f; --heart: #c2314f;
+  --ring: rgba(180, 98, 45, 0.5);
+  --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
+  --shadow-deep: 0 24px 64px rgba(70, 60, 40, 0.25), 0 6px 18px rgba(70, 60, 40, 0.18);
+}
+
+html[data-theme='contrast'] {
+  --bg-0: #000000; --bg-1: #0a0a0a; --bg-2: #161616; --bg-3: #242424;
+  --text-1: #ffffff; --text-2: #d6d6d6; --text-3: #9a9a9a;
+  --accent: #ffd23f; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #4cc9f0; --danger: #ff6b6b; --heart: #ff6b6b;
+  --ring: rgba(255, 210, 63, 0.8);
+  --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
+  --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+:root {
+  /* 字体（VIS-05：CJK 优先字体栈） */
+  --font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-xl: 28px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+  --bar-h: 76px;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-fast: 140ms; --dur: 220ms; /* VIS-03 ≤200ms 转场基线 */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0; font-family: var(--font); background: var(--bg-0); color: var(--text-1);
+  -webkit-font-smoothing: antialiased; overscroll-behavior: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; border-radius: 4px; } /* VIS-04 可见焦点 */
+::selection { background: var(--accent); color: var(--on-accent, #fff); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--bg-3); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* —— 暖阳（Sunset）—— */
+html[data-theme='sunset'] {
+  --bg-0: #1a0f0a; --bg-1: #241610; --bg-2: #332018; --bg-3: #452b1f;
+  --text-1: #fff2e6; --text-2: #d9b8a0; --text-3: #b08e75;
+  --accent: #ff7a45; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #ffc069; --danger: #ff4d4f; --heart: #ff6b81;
+  --ring: rgba(255, 122, 69, 0.55);
+  --grad-cover: linear-gradient(160deg, #ff7a45, #ffc069);
+  --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* —— 霓虹（Neon）—— */
+html[data-theme='neon'] {
+  --bg-0: #08010f; --bg-1: #12061d; --bg-2: #1d0a2e; --bg-3: #2c1044;
+  --text-1: #f7e9ff; --text-2: #c9a8e8; --text-3: #9a7cb8;
+  --accent: #ff2e88; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #00e5ff; --danger: #ff3860; --heart: #ff2e88;
+  --ring: rgba(255, 46, 136, 0.6);
+  --grad-cover: linear-gradient(160deg, #ff2e88, #00e5ff);
+  --shadow-deep: 0 24px 64px rgba(255, 46, 136, 0.18), 0 6px 18px rgba(0, 0, 0, 0.6);
+}
+
+/* —— 极地（Arctic）—— */
+html[data-theme='arctic'] {
+  --bg-0: #f2f7fb; --bg-1: #ffffff; --bg-2: #e6eef5; --bg-3: #d2e0ec;
+  --text-1: #12222e; --text-2: #4a6478; --text-3: #566b7d;
+  --accent: #1976d2; --on-accent: #ffffff; /* WCAG AA：accent 背景上的文字 */ --accent-2: #0097a7; --danger: #d32f2f; --heart: #e91e63;
+  --ring: rgba(25, 118, 210, 0.5);
+  --grad-cover: linear-gradient(160deg, #1976d2, #0097a7);
+  --shadow-deep: 0 24px 64px rgba(30, 60, 90, 0.18), 0 6px 18px rgba(30, 60, 90, 0.12);
+}
+
+/* —— Spotify（绿 · 黑底）—— */
+html[data-theme='spotify'] {
+  --bg-0: #000000; --bg-1: #121212; --bg-2: #1f1f1f; --bg-3: #2a2a2a;
+  --text-1: #ffffff; --text-2: #b3b3b3; --text-3: #8a8a8a;
+  --accent: #1ed760; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #1db954; --danger: #e22134; --heart: #1ed760;
+  --ring: rgba(30, 215, 96, 0.55);
+  --grad-cover: linear-gradient(160deg, #1ed760, #0b8f3a);
+  --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.7), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* —— 网易云音乐（红 · 黑底）—— */
+html[data-theme='netease'] {
+  --bg-0: #161616; --bg-1: #1d1d1d; --bg-2: #262626; --bg-3: #333333;
+  --text-1: #f5f5f5; --text-2: #bfbfbf; --text-3: #8f8f8f;
+  --accent: #e60026; --on-accent: #ffffff; /* WCAG AA：accent 背景上的文字 */ --accent-2: #ff5c6c; --danger: #ff3b3b; --heart: #e60026;
+  --ring: rgba(230, 0, 38, 0.55);
+  --grad-cover: linear-gradient(160deg, #e60026, #ff7a45);
+  --shadow-deep: 0 24px 64px rgba(230, 0, 38, 0.15), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* —— Apple Music（粉白 · 明亮）—— */
+html[data-theme='applemusic'] {
+  --bg-0: #fbfbfd; --bg-1: #ffffff; --bg-2: #f2f2f7; --bg-3: #e5e5ea;
+  --text-1: #1d1d1f; --text-2: #515154; --text-3: #6b6b70;
+  --accent: #fa243c; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #ff5e8a; --danger: #d70015; --heart: #fa243c;
+  --ring: rgba(250, 36, 60, 0.5);
+  --grad-cover: linear-gradient(160deg, #fa243c, #ff8a5b);
+  --shadow-deep: 0 24px 64px rgba(30, 30, 50, 0.16), 0 6px 18px rgba(30, 30, 50, 0.1);
+}
+
+/* —— QQ 音乐（青蓝 · 暗底）—— */
+html[data-theme='qqmusic'] {
+  --bg-0: #0d1117; --bg-1: #151b24; --bg-2: #1e2733; --bg-3: #2a3543;
+  --text-1: #f0f4f8; --text-2: #a8b6c8; --text-3: #8495aa;
+  --accent: #31c27c; --on-accent: #000000; /* WCAG AA：accent 背景上的文字 */ --accent-2: #28a9e0; --danger: #ff4d4f; --heart: #ff5b7f;
+  --ring: rgba(49, 194, 124, 0.55);
+  --grad-cover: linear-gradient(160deg, #31c27c, #28a9e0);
+  --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.4);
+}

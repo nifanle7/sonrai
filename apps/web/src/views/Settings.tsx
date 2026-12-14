@@ -1,0 +1,299 @@
+import { useEffect, useState } from 'react'
+import { api, type Library, type User } from '../api'
+import { SharesPanel } from '../components/ShareDialog'
+import EnrichPanel from '../components/EnrichPanel'
+import { syncUserPrefs, syncSilencePrefs, applyReplayGain, syncCrossfade } from '../player'
+import Icon from '../components/Icon'
+import { lyricsPrefs } from '../lyricsPrefs'
+import { navPrefs, NAV_ITEMS, NAV_GROUP_LABELS, type NavGroup } from '../navPrefs'
+import { showOSD } from '../layouts/Shell'
+
+// VIS-02：6 套内置主题（每套都渲染真实微缩界面预览）
+const THEMES = [
+  { id: 'midnight', name: 'Sonrai 午夜', cls: 't-midnight', desc: '默认 · 暗色' },
+  { id: 'paper', name: '纸白', cls: 't-paper', desc: '浅色 · 温润' },
+  { id: 'sunset', name: '暖阳', cls: 't-sunset', desc: '暗色 · 暖调' },
+  { id: 'neon', name: '霓虹', cls: 't-neon', desc: '暗色 · 高饱和' },
+  { id: 'arctic', name: '极地', cls: 't-arctic', desc: '浅色 · 冷调' },
+  { id: 'contrast', name: '高对比', cls: 't-contrast', desc: '无障碍优先' },
+  { id: 'spotify', name: 'Spotify', cls: 't-spotify', desc: '绿 · 沉浸暗色' },
+  { id: 'netease', name: '网易云', cls: 't-netease', desc: '红 · 经典暗色' },
+  { id: 'applemusic', name: 'Apple Music', cls: 't-applemusic', desc: '粉白 · 明亮' },
+  { id: 'qqmusic', name: 'QQ 音乐', cls: 't-qqmusic', desc: '青蓝 · 清爽' },
+]
+
+// 设置（VIS-02 主题选择器 + USR-03 偏好 + 管理员曲库管理）
+export default function Settings({ user, onUser }: { user: User; onUser: (u: User) => void }) {
+  const [libs, setLibs] = useState<Library[]>([])
+  const [status, setStatus] = useState<string[]>([])
+  const [np, setNp] = useState<{ username: string; device: string }[]>([])
+  const [editingLib, setEditingLib] = useState<Library | null>(null)
+  const [tab, setTab] = useState<'common' | 'music' | 'book'>('common')
+
+  useEffect(() => {
+    if (user.isAdmin) void api.libraries().then((l) => setLibs(l || [])).catch(() => {})
+    void fetch('/health').then((r) => r.json()).then((h) =>
+      setStatus([`服务 ${h.status} · DB ${h.db ? 'ok' : '×'} · FFmpeg ${h.ffmpeg ? 'ok' : '×'} · 空闲 ${Math.round(h.uptimeSeconds / 60)} 分钟`])).catch(() => {})
+    void fetch('/api/v1/me/nowplaying', { credentials: 'same-origin' }).then((r) => r.json()).then((v) => setNp(Array.isArray(v) ? v : [])).catch(() => {})
+  }, [user])
+
+  return (
+    <div>
+      <div className="page-head"><h2>设置</h2></div>
+      <div className="home-tabs" role="tablist" aria-label="设置分区">
+        {([['common', '通用', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book']] as const).map(([k, label, icon]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'on' : ''}`}
+            onClick={() => setTab(k)}><Icon name={icon} size={15} /> {label}</button>
+        ))}
+      </div>
+
+      {/* 通用：主题 */}
+      {tab === 'common' && <section className="shelf">
+        <h3>主题（切换即时生效）</h3>
+        <div className="theme-grid">
+          {THEMES.map((t) => (
+            <button key={t.id} className={`theme-card ${user.theme === t.id ? 'sel' : ''}`} onClick={async () => {
+              // 立即应用（不等网络），再持久化
+              document.documentElement.dataset.theme = t.id
+              try {
+                const updated = await api.patchMe({ theme: t.id })
+                onUser({ ...updated, theme: t.id })
+              } catch {
+                onUser({ ...user, theme: t.id }) // 离线：本地生效
+              }
+            }}>
+              <div className={`mini ${t.cls}`}>
+                <div className="mc" />
+                <div className="ml"><i /><i /><i style={{ width: '50%' }} /></div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <span>{t.name}</span>
+                <small style={{ color: 'var(--text-3)', fontSize: 11 }}>{t.desc}</small>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>}
+
+      {/* 侧栏菜单显隐配置：按音乐/有声书/通用分组，逐项开关 */}
+      {tab === 'common' && <section className="shelf nav-config">
+        <h3>侧栏菜单 <span className="page-sub" style={{ fontWeight: 400 }}>按需显示/隐藏，设置即时生效</span></h3>
+        {(['common', 'music', 'book'] as NavGroup[]).map((g) => (
+          <div key={g} className="nav-config-group">
+            <div className="nav-config-title">{NAV_GROUP_LABELS[g]}</div>
+            <div className="nav-config-list">
+              {NAV_ITEMS.filter((n) => n.group === g).map((n) => {
+                const id = n.id
+                const visible = !navPrefs.isHidden(id)
+                // "设置"不允许隐藏，避免用户把自己锁在外面
+                const locked = id === 'settings'
+                return (
+                  <button key={id} className={`nav-config-chip ${visible ? 'on' : ''}`}
+                    disabled={locked} aria-pressed={visible}
+                    onClick={() => navPrefs.toggle(id)}>
+                    <Icon name={visible ? 'check' : 'plus'} size={13} /> {n.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </section>}
+
+      {/* ===== 音乐专属设置 ===== */}
+      {tab === 'music' && <section className="shelf">
+        <h3>音乐播放偏好 <ModuleTypeBadge kind="music" /></h3>
+        <div style={{ display: 'grid', gap: 12, maxWidth: 420 }}>
+          <label>最高码率（kbps，0=不限）
+            <input className="inp" type="number" step="32" defaultValue={user.maxBitrate}
+              onBlur={async (e) => onUser(await api.patchMe({ max_bitrate: Number(e.target.value) }))} />
+          </label>
+          <label>切歌交叉淡入淡出（秒，仅音乐；0=关闭）
+            <select className="inp" defaultValue={String(Number(localStorage.getItem('sonrai:crossfade') || 0))}
+              onChange={(e) => { const sec = Number(e.target.value); localStorage.setItem('sonrai:crossfade', String(sec)); syncCrossfade(sec) }}>
+              {[0, 1, 2, 3, 5, 8, 12].map((v) => <option key={v} value={v}>{v === 0 ? '关闭' : `${v} 秒`}</option>)}
+            </select>
+          </label>
+          <div className="setting-switch-row">
+            <label htmlFor="autoOpenLyrics">切到有歌词的曲目时自动展开歌词页</label>
+            <input id="autoOpenLyrics" type="checkbox" defaultChecked={lyricsPrefs.autoOpen()}
+              onChange={(e) => lyricsPrefs.setAutoOpen(e.target.checked)} />
+          </div>
+          <div className="setting-switch-row">
+            <label htmlFor="autoCloseLyrics">切到无歌词的曲目时自动收起歌词</label>
+            <input id="autoCloseLyrics" type="checkbox" defaultChecked={lyricsPrefs.autoClose()}
+              onChange={(e) => lyricsPrefs.setAutoClose(e.target.checked)} />
+          </div>
+          <label>响度归一化（ReplayGain，PLA-07）
+            <select className="inp" defaultValue={user.replayGainMode || 'off'}
+              onChange={async (e) => { const mode = e.target.value; const u = await api.patchMe({ replaygain_mode: mode }); applyReplayGain(mode as 'off' | 'track' | 'album', u.replayGainPreGain || 0); onUser(u) }}>
+              <option value="off">关闭（bit-perfect 直通）</option>
+              <option value="track">曲目增益</option>
+              <option value="album">专辑增益</option>
+            </select>
+          </label>
+          <label>前置增益（dB，可负）
+            <input className="inp" type="number" step="0.5" min="-12" max="12" defaultValue={user.replayGainPreGain || 0}
+              onBlur={async (e) => { const db = Number(e.target.value); const u = await api.patchMe({ replaygain_pregain: db }); applyReplayGain((u.replayGainMode as 'off' | 'track' | 'album') || 'off', db); onUser(u) }} />
+          </label>
+        </div>
+      </section>}
+
+      {/* ===== 有声书专属设置 ===== */}
+      {tab === 'book' && <section className="shelf">
+        <h3>有声书播放偏好 <ModuleTypeBadge kind="book" /></h3>
+        <div style={{ display: 'grid', gap: 12, maxWidth: 420 }}>
+          <label>听书默认倍速
+            <input className="inp" type="number" step="0.05" min="0.5" max="3.5" defaultValue={user.bookDefaultRate || 1}
+              onChange={async (e) => { const u = await api.patchMe({ book_default_rate: Number(e.target.value) }); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); onUser(u) }} />
+          </label>
+          <label>书快进/快退步长（秒）
+            <select className="inp" defaultValue={user.bookSkipFwd} onChange={async (e) => { const v = Number(e.target.value); onUser(await api.patchMe({ book_skip_fwd: v, book_skip_back: v })) }}>
+              {[15, 30, 45, 60].map((sec) => <option key={sec} value={sec}>±{sec}s</option>)}
+            </select>
+          </label>
+          <label>跳过空白（听书，秒；0=关闭）
+            <select className="inp" defaultValue={String(user.silenceSkipSec ?? 0)}
+              onChange={async (e) => { const sec = Number(e.target.value); const u = await api.patchMe({ silence_skip_sec: sec }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}>
+              {[0, 1, 2, 3, 5, 8].map((v) => <option key={v} value={v}>{v === 0 ? '关闭' : `≥${v} 秒`}</option>)}
+            </select>
+          </label>
+          <label>空白判定阈值（dBFS，越小越严格）
+            <select className="inp" defaultValue={String(user.silenceSkipDb ?? -50)}
+              onChange={async (e) => { const db = Number(e.target.value); const u = await api.patchMe({ silence_skip_db: db }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}>
+              {[-40, -50, -60].map((v) => <option key={v} value={v}>{v} dB</option>)}
+            </select>
+          </label>
+        </div>
+      </section>}
+
+      {user.isAdmin && tab === 'common' && <section className="shelf">
+          <h3>曲库（管理员）</h3>
+          <table className="tracks">
+            <tbody>{libs.map((l) => (
+              <tr key={l.id} className="row">
+                <td className="tt">{l.name}</td>
+                <td><code style={{ fontSize: 12 }}>{l.path}</code></td>
+                <td><span className="chip">{l.contentType}</span></td>
+                <td className="dur">{l.lastScanAt ? new Date(l.lastScanAt * 1000).toLocaleString() : '未扫描'}</td>
+                <td className="dur" style={{ whiteSpace: 'nowrap' }}>
+                  <button className="btn ghost" onClick={() => void api.scanLibrary(l.id, 'full')}>重新扫描</button>{' '}
+                  <button className="btn ghost" onClick={() => setEditingLib(l)} aria-label="编辑曲库">编辑</button>{' '}
+                  <button className="btn ghost" style={{ color: 'var(--danger)' }} onClick={() => {
+                    if (!confirm(`删除曲库「${l.name}」？\n该库内的所有专辑/书、章节映射和听书进度都会被删除，不可恢复。`)) return
+                    void api.deleteLibrary(l.id).then(() => void api.libraries().then(setLibs)).catch((e) => alert((e as Error).message))
+                  }} aria-label="删除曲库">删除</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <LibraryEditor library={editingLib} onDone={() => { setEditingLib(null); void api.libraries().then(setLibs) }} onCancel={() => setEditingLib(null)} />
+          <p className="page-sub">提示：Docker 部署时把 <code>/music</code>、<code>/audiobooks</code> 以只读方式挂载进容器，再把上面路径填成容器内路径。</p>
+        </section>}
+
+      {tab === 'common' && <section className="shelf">
+        <h3>活跃会话（正在播放）</h3>
+        {np.length ? <ul style={{ color: 'var(--text-2)', fontSize: 14 }}>{np.map((x, i) => <li key={i}>{x.username} · {x.device}</li>)}</ul>
+          : <p className="page-sub">无</p>}
+        {status.map((s) => <p key={s} className="page-sub">{s}</p>)}
+      </section>}
+
+      {tab === 'common' && user.isAdmin && <EnrichPanel />}
+
+      {tab === 'common' && <SharesPanel />}
+
+      {tab === 'common' && <section className="shelf">
+        <h3>快捷键</h3>
+        <p className="page-sub" style={{ lineHeight: 2 }}>
+          <kbd>空格</kbd> 播放/暂停 · <kbd>←/→</kbd> ±5s（书 ±30s 由 Shift） · <kbd>[ / ]</kbd> 上一章/下一章 · <kbd>&lt; / &gt;</kbd> 倍速 ·
+          <kbd>F</kbd> 全屏播放页/影院态 · <kbd>T</kbd> 睡眠定时 · <kbd>B</kbd> 打书签 · <kbd>/</kbd> 搜索 · <kbd>L</kbd> 喜欢 · <kbd>?</kbd> 更多
+        </p>
+      </section>}
+
+      {tab === 'common' && <section className="shelf">
+        <h3>API 密钥（USR-02）</h3>
+        <ApiKeysPanel />
+      </section>}
+    </div>
+  )
+}
+
+function ModuleTypeBadge({ kind }: { kind: 'music' | 'book' }) {
+  return <span className={`module-type-chip ${kind}`} style={{ marginLeft: 8, fontSize: 12 }}>{kind === 'music' ? '音乐' : '有声书'}</span>
+}
+
+function LibraryEditor({ library, onDone, onCancel }: { library: Library | null; onDone: () => void; onCancel: () => void }) {
+  const editing = !!library
+  const [path, setPath] = useState(library?.path || '')
+  const [name, setName] = useState(library?.name || '')
+  const [ct, setCt] = useState<string>(library?.contentType || 'music')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  // library 切换时同步表单（同一组件在编辑/新增间复用）
+  useEffect(() => { setPath(library?.path || ''); setName(library?.name || ''); setCt(library?.contentType || 'music'); setErr('') }, [library])
+
+  const save = () => {
+    if (!path.trim()) { setErr('路径不能为空'); return }
+    setBusy(true); setErr('')
+    void (editing ? api.patchLibrary(library!.id, { name, path, contentType: ct }) : api.addLibrary({ name, path, contentType: ct }))
+      .then(onDone)
+      .catch((e) => setErr((e as Error).message))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input className="inp" placeholder="容器内路径，如 /music" value={path} onChange={(e) => setPath(e.target.value)} style={{ flex: 2, minWidth: 180 }} />
+      <input className="inp" placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, minWidth: 120 }} />
+      <select className="inp" value={ct} onChange={(e) => setCt(e.target.value)}>
+        <option value="music">音乐</option><option value="audiobook">有声书</option>
+      </select>
+      <button className="btn primary" disabled={busy} onClick={save}>{busy ? '保存中…' : editing ? '保存修改' : '添加'}</button>
+      {editing && <button className="btn ghost" onClick={onCancel}>取消编辑</button>}
+      {err && <span style={{ color: 'var(--danger)', alignSelf: 'center' }}>{err}</span>}
+    </div>
+  )
+}
+
+// API Key 管理（USR-02）：个人访问令牌的创建/列表/撤销，供 Subsonic 客户端与脚本使用。
+function ApiKeysPanel() {
+  const [keys, setKeys] = useState<{ id: number; name: string; prefix: string; createdAt: number; lastUsedAt: number | null }[] | null>(null)
+  const [name, setName] = useState('')
+  const [fresh, setFresh] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = () => { void api.apiKeys().then(setKeys).catch(() => setKeys([])) }
+  useEffect(load, [])
+  const create = async () => {
+    if (!name.trim()) return
+    setBusy(true)
+    try {
+      const r = await api.createApiKey(name.trim())
+      setFresh(r.key); setName(''); load()
+    } finally { setBusy(false) }
+  }
+  return (
+    <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
+      <p className="page-sub" style={{ margin: 0 }}>API Key 用于 Subsonic 客户端或脚本访问；请妥善保存，创建后只显示一次。</p>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input className="inp" placeholder="密钥名称，如「手机 Subsonic」" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn primary apikey-create" disabled={busy || !name.trim()} onClick={() => void create()}>{busy ? '创建中…' : '创建'}</button>
+      </div>
+      {fresh && <div className="apikey-fresh">新建密钥：<code>{fresh}</code>
+        <button className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(fresh); showOSD('已复制') }}>复制</button>
+        <button className="btn ghost" onClick={() => setFresh('')}>我已保存</button>
+      </div>}
+      <div className="stage-list">
+        {keys?.length === 0 && <p className="page-sub">还没有 API Key。</p>}
+        {keys?.map((k) => (
+          <div key={k.id} className="apikey-row">
+            <span className="stage-main">{k.name} <small className="page-sub">{k.prefix} · 创建于 {new Date(k.createdAt * 1000).toLocaleDateString()}{k.lastUsedAt ? ` · 最近使用 ${new Date(k.lastUsedAt * 1000).toLocaleDateString()}` : ''}</small></span>
+            <button className="btn ghost apikey-revoke" aria-label="撤销密钥" title="撤销该密钥"
+              onClick={() => { if (confirm(`撤销密钥「${k.name}」？使用它的客户端将立即失效。`)) void api.revokeApiKey(k.id).then(load) }}>
+              <Icon name="trash" size={14} /> 撤销
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,33 @@
+# Sonrai · 一键起服务（DEP-05 / 附录 C）
+# 用法：docker compose up -d  → 打开 http://<NAS_IP>:4535 完成首启向导
+services:
+  sonrai:
+    image: nifanle7/sonrai:latest        # 多架构：amd64 / arm64 / armv7；也可换 ghcr.io/nifanle7/sonrai:latest
+    container_name: sonrai
+    restart: unless-stopped
+    ports:
+      - "4535:4535"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}           # 按需改成你所在时区
+      PUID: ${PUID:-1000}                # 容器以 root 运行，此项仅作记录
+      PGID: ${PGID:-1000}
+      # 所有配置均有 SONRAI_* 环境变量形式，等价于 /data/sonrai.toml（DEP-09）
+      SONRAI_LOG_LEVEL: info
+      SONRAI_SCAN_POLL_INTERVAL: 5m   # NFS/SMB 收不到 inotify 时的轮询降级周期（DEP-14）
+    volumes:
+      - /volume1/music:/music:ro            # 音乐（只读即可运行）
+      - /volume1/audiobooks:/books:ro       # 有声书（可省略；只挂书也能跑）
+      - ./data:/data                        # DB（含听书进度）+ 封面缓存 + 章节映射 + 日志 + 备份
+    read_only: true                         # 仅 /data 可写（DEP 容器安全）
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "sonrai", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # 资源下限建议（弱 NAS 可调低，不应 OOM，DEP-15）：
+    # deploy: { resources: { limits: { memory: 1g } } }
