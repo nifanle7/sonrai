@@ -72,7 +72,7 @@ docker compose up -d
 ```yaml
 services:
   sonrai:
-    image: nifanle7/sonrai:latest        # 多架构：amd64 / arm64 / armv7
+    image: ghcr.io/nifanle7/sonrai:latest   # 多架构：amd64 / arm64 / armv7
     container_name: sonrai
     restart: unless-stopped
     ports:
@@ -128,7 +128,7 @@ NAS 支持Docker Compose 编排时，可直接把下面 YAML 粘贴进去。
 ```yaml
 services:
   sonrai:
-    image: nifanle7/sonrai:latest
+    image: ghcr.io/nifanle7/sonrai:latest
     container_name: sonrai
     restart: unless-stopped
     ports:
@@ -151,7 +151,7 @@ services:
 
 **方式 B：NAS 图形界面**
 
-1. 在 NAS 的 Docker 应用（群晖 Container Manager / 极空间 Docker / 威联通 Container Station）中拉取镜像 `nifanle7/sonrai:latest`。
+1. 在 NAS 的 Docker 应用（群晖 Container Manager / 极空间 Docker / 威联通 Container Station）中拉取镜像 `ghcr.io/nifanle7/sonrai:latest`。
 2. 创建容器，映射端口 `4535:4535`，挂载：
    | 宿主机路径 | 容器路径 | 权限 |
    |---|---|---|
@@ -171,12 +171,12 @@ docker run -d --name sonrai --restart unless-stopped \
   -v /volume1/docker/sonrai/data:/data \
   -v /volume1/music:/music:ro \
   -v /volume1/audiobooks:/books:ro \
-  nifanle7/sonrai:latest
+  ghcr.io/nifanle7/sonrai:latest
 ```
 
 **完成后**：浏览器打开 `http://<NAS_IP>:4535`，创建管理员并添加曲库。**曲库路径填容器内路径 `/music`、`/books`**，不是 NAS 宿主机路径。
 
-> - 镜像在 Docker Hub (`nifanle7/sonrai`) 与 GHCR (`ghcr.io/nifanle7/sonrai`)，支持 amd64 / arm64 / armv7，拉取时自动匹配架构；无法直连时可配置 NAS 镜像加速器，或下载 Release 的离线 tar 用「导入镜像 / `docker load`」。
+> - 镜像发布在 GHCR (`ghcr.io/nifanle7/sonrai`)，支持 amd64 / arm64 / armv7，拉取时自动匹配架构。确保 GHCR 包可见性为 Public（仓库 Settings → Packages）。国内若拉不动 ghcr.io，可配置 NAS 代理或下载 Release 的离线 tar 用「导入镜像 / `docker load`」。
 > - 常见坑：`/data` 必须是读写挂载；曲库目录需容器可读；NFS/SMB 挂载收不到文件事件时默认每 5 分钟轮询扫描。
 
 ## 日常使用

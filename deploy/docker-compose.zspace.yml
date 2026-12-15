@@ -5,7 +5,7 @@
 services:
   sonrai:
     # Z4 Pro 用 amd64 镜像；可直接从 Docker Hub 拉取，或导入 Release 附件里的 sonrai-amd64.tar
-    image: nifanle7/sonrai:latest
+    image: ghcr.io/nifanle7/sonrai:latest
     container_name: sonrai
     restart: unless-stopped
     ports:

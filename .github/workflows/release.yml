@@ -26,33 +26,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Docker Hub 为可选：token 失效不应阻断 GHCR 发布。
-      # 配置好 secrets.DOCKERHUB_USERNAME / secrets.DOCKERHUB_TOKEN 后会自动双推。
-      - name: Login to Docker Hub (optional)
-        continue-on-error: true
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Decide image targets
-        id: targets
-        run: |
-          images="ghcr.io/nifanle7/sonrai"
-          if docker info >/dev/null 2>&1 && grep -q "https://index.docker.io/v1/" "$HOME/.docker/config.json" 2>/dev/null; then
-            images="ghcr.io/nifanle7/sonrai,nifanle7/sonrai"
-            echo "hub=1" >> "$GITHUB_OUTPUT"
-          else
-            echo "hub=0" >> "$GITHUB_OUTPUT"
-            echo "::warning::Docker Hub login unavailable; pushing to GHCR only. Set DOCKERHUB_TOKEN secret to enable Docker Hub."
-          fi
-          echo "images=$images" >> "$GITHUB_OUTPUT"
+      # Docker Hub 待有效 PAT 后再启用：当前先保证 GHCR 镜像可用。
+      # 启用方法：在仓库 Secrets 配好 DOCKERHUB_USERNAME/DOCKERHUB_TOKEN，
+      # 然后取消下面「Login to Docker Hub」步骤的注释，并在 metadata.images 里加回 nifanle7/sonrai。
+      # - name: Login to Docker Hub
+      #   uses: docker/login-action@v3
+      #   with:
+      #     username: ${{ secrets.DOCKERHUB_USERNAME }}
+      #     password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ steps.targets.outputs.images }}
+          images: ghcr.io/nifanle7/sonrai
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -166,8 +153,7 @@ jobs:
 
             **容器镜像（推荐）**
             ```bash
-            docker pull nifanle7/sonrai:${{ github.ref_name }}
-            # 或 ghcr.io/nifanle7/sonrai:${{ github.ref_name }}
+            docker pull ghcr.io/nifanle7/sonrai:${{ github.ref_name }}
             ```
 
             同时推送到 latest。支持 linux/amd64、linux/arm64、linux/arm/v7。
