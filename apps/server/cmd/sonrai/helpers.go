@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 )
 
 func runCommand(name string, args ...string) (string, error) {
@@ -43,15 +42,6 @@ func mountTypeLinux(path string) string {
 		}
 	}
 	return best
-}
-
-// diskFree 数据目录可用字节。
-func diskFree(dir string) (uint64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil {
-		return 0, err
-	}
-	return st.Bavail * uint64(st.Bsize), nil
 }
 
 // makeTarGz 把目录打包为 gzip tar（备份 / 诊断包共用）。
