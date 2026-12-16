@@ -27,7 +27,7 @@ jobs:
 
       - name: Web build (typecheck + vite)
         working-directory: apps/web
-        run: npm ci --no-audit --no-fund && npm run build
+        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org && npm run build
 
       - name: Embed web assets
         run: |

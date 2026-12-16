@@ -1,7 +1,7 @@
 # Sonrai · 开发/构建入口
 GO       ?= go
 NPM      ?= npm
-VERSION  ?= 0.3.2
+VERSION  ?= 0.3.3
 LDFLAGS  := -s -w -X main.Version=$(VERSION)
 
 .PHONY: all web server build run dev dev-fresh stop dev-web docker docker-run multiarch clean check-contrast test smoke
