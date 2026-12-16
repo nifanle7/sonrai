@@ -2467,6 +2467,10 @@ func (s *Server) hPublicArtwork(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// 车机封面诊断：记录系统 UI 是否真的来取封面（UA + 尺寸），便于定位"天际屏不显示封面"
+	if s.cfg.LogLevel == "debug" {
+		s.log.Debug("系统UI取封面", "cid", cid, "size", r.URL.Query().Get("size"), "ua", r.UserAgent())
+	}
 	var path string
 	_ = s.db.QueryRow(`SELECT artwork_path FROM collections WHERE id=?`, cid).Scan(&path)
 	if strings.HasPrefix(path, "embedded:") {
