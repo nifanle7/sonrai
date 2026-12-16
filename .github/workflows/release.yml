@@ -26,16 +26,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Docker Hub 待有效 PAT 后再启用：当前先保证 GHCR 镜像可用。
-      # 启用方法：在仓库 Secrets 配好 DOCKERHUB_USERNAME/DOCKERHUB_TOKEN，
-      # 然后取消下面「Login to Docker Hub」步骤的注释，并在 metadata.images 里加回 nifanle7/sonrai。
-      # - name: Login to Docker Hub
-      #   uses: docker/login-action@v3
-      #   with:
-      #     username: ${{ secrets.DOCKERHUB_USERNAME }}
-      #     password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Docker Hub：需在仓库 Secrets 配置 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
+      # （Docker Hub → Account Settings → Security → Access Tokens → Personal Access Token）
+      # 登录失败时不清空任何输出，继续推送 GHCR，保证至少有一个可用镜像源。
+      - name: Login to Docker Hub
+        id: dockerhub
+        continue-on-error: true
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Docker metadata
+      - name: Decide image targets
+        id: targets
+        run: |
+          if [ "${{ steps.dockerhub.outcome }}" = "success" ]; then
+            echo "images=ghcr.io/nifanle7/sonrai,nifanle7/sonrai" >> "$GITHUB_OUTPUT"
+            echo "hub=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "images=ghcr.io/nifanle7/sonrai" >> "$GITHUB_OUTPUT"
+            echo "hub=0" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Docker Hub 登录失败::Secret DOCKERHUB_USERNAME/DOCKERHUB_TOKEN 无效或未配置，本次仅推送 GHCR。检查 Docker Hub PAT 是否已撤销/过期。"
+          fi
+
+      - name: Docker metadata (GHCR)
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -45,7 +59,18 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
 
-      - name: Build and push multi-arch image
+      - name: Docker metadata (Docker Hub)
+        id: meta-hub
+        uses: docker/metadata-action@v5
+        with:
+          images: nifanle7/sonrai
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # GHCR 推送是必须的（用内置 GITHUB_TOKEN，无需额外 secret）
+      - name: Build and push multi-arch image (GHCR)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -55,6 +80,41 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ github.ref_name }}
+
+      # Docker Hub 推送独立执行：失败不阻断 GHCR 发布（构建层走缓存，很快）
+      - name: Build and push multi-arch image (Docker Hub)
+        if: steps.dockerhub.outcome == 'success'
+        continue-on-error: true
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: ${{ steps.meta-hub.outputs.tags }}
+          labels: ${{ steps.meta-hub.outputs.labels }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+
+      - name: Verify images are reachable
+        run: |
+          VER="${{ github.ref_name }}"
+          VER="${VER#v}"
+          for ref in "ghcr.io/nifanle7/sonrai:$VER" "ghcr.io/nifanle7/sonrai:latest"; do
+            if docker manifest inspect "$ref" >/dev/null 2>&1; then
+              echo "OK  $ref"
+            else
+              echo "FAIL $ref"; exit 1
+            fi
+          done
+          if [ "${{ steps.dockerhub.outcome }}" = "success" ]; then
+            for ref in "nifanle7/sonrai:$VER" "nifanle7/sonrai:latest"; do
+              if docker manifest inspect "$ref" >/dev/null 2>&1; then
+                echo "OK  $ref"
+              else
+                echo "::warning title=Docker Hub 镜像不可达::仓库 nifanle7/sonrai 可能尚未在 hub.docker.com 创建"
+              fi
+            done
+          fi
 
   # ---------- 2) 裸二进制 Release 附件（每个架构 + 校验和） ----------
   binaries:
