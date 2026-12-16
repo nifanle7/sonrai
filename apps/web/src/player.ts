@@ -54,6 +54,8 @@ export interface PlayerState {
   queue: PlaybackState['queue']
   queueIndex: number
   currentItem: MediaItem | null
+  // 当前专辑/集合标题：MediaSession 的 album 字段用（系统 UI 如车机天际屏会展示）
+  collectionTitle: string
   playing: boolean
   positionSec: number   // 书：全局秒；音乐：曲目内秒
   durationSec: number
@@ -257,7 +259,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   ready: false,
   contentType: 'music',
   book: null, chapters: [], items: [],
-  queue: [], queueIndex: -1, currentItem: null,
+  queue: [], queueIndex: -1, currentItem: null, collectionTitle: '',
   playing: false, positionSec: 0, durationSec: 0, bufferedSec: 0,
   rate: 1, volume: 1, muted: false,
   sleepAt: null, sleepEndOfChapter: false,
@@ -327,7 +329,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const full = await api.collection(c.id)
     const isBook = full.contentType === 'audiobook' && playBook !== false
     set({ book: isBook ? full : null, chapters: full.chapters || [], items: full.items || [],
-      contentType: full.contentType, error: null })
+      contentType: full.contentType, error: null, collectionTitle: full.title || c.title || '' })
     if (isBook) {
       const prog = full.progress
       const pos = prog && !prog.completed ? prog.positionSec : 0
@@ -891,7 +893,14 @@ function onTick() {
       carLyricTitle = targetTitle
       const ms = baseMS()
       if (ms && typeof MediaMetadata !== 'undefined' && ms.metadata) {
-        ms.metadata = new MediaMetadata({ title: targetTitle, artist: st.currentItem?.artist || '', album: '', artwork: poster(st.currentItem?.collectionId ?? 0) })
+        // 歌词逐行更新时保留 album 与 artwork：否则每行歌词都会把专辑信息重置为空，
+        // 系统 UI（车机天际屏）就只剩歌名歌手、没有封面。
+        ms.metadata = new MediaMetadata({
+          title: targetTitle,
+          artist: st.currentItem?.artist || '',
+          album: st.collectionTitle || '',
+          artwork: poster(st.currentItem?.collectionId ?? 0, st.currentItem?.hasArtwork ?? true),
+        })
       }
     }
   }
@@ -1064,10 +1073,14 @@ function currentCarLyricLine(ly: Lyrics, posSec: number): string {
 
 // Media Session artwork 由系统 UI（车机 webview / 锁屏）加载，必须用绝对 URL：
 // 相对 URL 在系统进程中无明确 base，常导致封面不显示（如 NIO ES8 天际屏只显示歌名歌手）。
-function poster(cid: number) {
-  if (!cid) return []
+//
+// sizes 必须与后端实际输出的像素一致：系统 UI 按 sizes 选源并校验尺寸，
+// 声明 800x800 实际只有 400px 时会放大模糊，部分车机直接拒绝渲染封面。
+// 后端 artwork-public 的档位为 160 / 400 / 800（size=small|medium|large）。
+function poster(cid: number, hasArtwork = true) {
+  if (!cid || !hasArtwork) return []
   const abs = (size: string, px: string) => ({ src: new URL(`/api/v1/artwork-public/${cid}?size=${size}`, location.href).href, sizes: px, type: 'image/jpeg' })
-  return [abs('medium', '400x400'), abs('small', '160x160'), abs('large', '800x800')]
+  return [abs('large', '800x800'), abs('medium', '400x400'), abs('small', '160x160')]
 }
 
 // 连按节流窗口（CAR-08④）：方向盘连按 5 次不拆成 5 次跳章/切歌，也不产生缓冲风暴。
@@ -1139,14 +1152,46 @@ function mediaSessionMusic(st: PlayerState) {
   ensureActions(true)
   const ms = baseMS(); if (!ms) return
   const q = st.queue[st.queueIndex]
+  // 封面 id 优先取 currentItem.collectionId（权威），回退到队列项
+  const cid = st.currentItem?.collectionId ?? q?.collectionId ?? 0
   if (typeof MediaMetadata !== 'undefined') {
     // 车机天际屏：有同步歌词时用当前歌词行作 title（标准 API 无歌词字段的折中方案）
     const line = carLyrics && carLyricsItemId === st.currentItem?.id && carLyricStartAt && Date.now() - carLyricStartAt >= 5000
       ? currentCarLyricLine(carLyrics, st.positionSec) : ''
     if (line) carLyricTitle = line
-    ms.metadata = new MediaMetadata({ title: line || q?.title || '', artist: q?.artist || '', album: '', artwork: poster(q?.collectionId ?? 0) })
+    ms.metadata = new MediaMetadata({
+      title: line || q?.title || '',
+      artist: q?.artist || '',
+      album: st.collectionTitle || '',
+      artwork: poster(cid, st.currentItem?.hasArtwork ?? true),
+    })
+    // album 缺失时异步补齐（playQueue 等路径拿不到专辑名），补到后重写 metadata
+    if (!st.collectionTitle && cid) void fillCollectionTitle(cid, st)
   }
   ms.playbackState = st.playing ? 'playing' : 'paused'
+}
+
+// 车机天际屏的 album 字段：缺失时按 collectionId 拉一次标题并回写 metadata。
+// 只做一次（按 id 缓存），避免每次切歌重复请求。
+const filledAlbumTitles = new Map<number, string>()
+async function fillCollectionTitle(cid: number, st: PlayerState) {
+  if (filledAlbumTitles.has(cid)) {
+    const t = filledAlbumTitles.get(cid) || ''
+    if (t && !st.collectionTitle) {
+      usePlayer.setState({ collectionTitle: t })
+      mediaSessionMusic(usePlayer.getState())
+    }
+    return
+  }
+  const c = await api.collection(cid).catch(() => null)
+  if (!c?.title) return
+  filledAlbumTitles.set(cid, c.title)
+  const cur = usePlayer.getState()
+  // 期间已切歌则不覆盖
+  const curCid = cur.currentItem?.collectionId ?? cur.queue[cur.queueIndex]?.collectionId ?? 0
+  if (curCid !== cid) return
+  usePlayer.setState({ collectionTitle: c.title })
+  mediaSessionMusic(cur)
 }
 function mediaSessionBook(c: Collection, pos: number, st: PlayerState) {
   ensureActions(true)
@@ -1156,7 +1201,7 @@ function mediaSessionBook(c: Collection, pos: number, st: PlayerState) {
     ms.metadata = new MediaMetadata({
       title: c.chapters?.[idx]?.title ?? c.title,
       artist: c.narrators?.join(', ') || c.authors?.join(', ') || '',
-      album: c.title, artwork: poster(c.id),
+      album: c.title, artwork: poster(c.id, !!c.artworkItemId),
     })
   }
   ms.playbackState = st.playing ? 'playing' : 'paused'

@@ -2488,10 +2488,7 @@ func (s *Server) hPublicArtwork(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	size := 400
-	if v := r.URL.Query().Get("size"); v == "small" || v == "thumb" {
-		size = 160
-	}
+	size := artworkSize(r.URL.Query().Get("size"))
 	data, ctype, err := s.art.Get(path, size)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
