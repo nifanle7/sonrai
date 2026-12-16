@@ -991,3 +991,35 @@ func SearchItemsLike(db *sql.DB, likeLower string, limit int) ([]*MediaItem, err
 	}
 	return out, rows.Err()
 }
+
+// SearchItemsPage 按关键字分页查询曲目。
+// contentType 非空时只返回该类型（如 music，避免有声书混入歌曲列表）；
+// offset 用于 Subsonic 的 songOffset 分页（音流按页拉取，忽略 offset 会造成曲目重复）。
+func SearchItemsPage(db *sql.DB, likeLower, contentType string, limit, offset int) ([]*MediaItem, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	q := `SELECT ` + itemCols + ` FROM media_items
+		WHERE (lower(sort_title) LIKE ? OR lower(artist_display) LIKE ?)`
+	args := []any{likeLower, likeLower}
+	if contentType != "" {
+		q += ` AND content_type = ?`
+		args = append(args, contentType)
+	}
+	q += ` ORDER BY content_type, sort_title, id LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*MediaItem
+	for rows.Next() {
+		m, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

@@ -6,6 +6,7 @@ import { Seek } from './PlayerBar'
 import { showOSD } from '../layouts/Shell'
 import { lyricsPrefs } from '../lyricsPrefs'
 import Icon from './Icon'
+import Artwork from './Artwork'
 import PlayModes from './PlayModes'
 import AddToPlaylist from './AddToPlaylist'
 import HeartButton from './HeartButton'
@@ -22,34 +23,64 @@ export default function FullScreenPlayer() {
   const [stage, setStage] = useState<Stage>('play')
   const [style, setStyle] = useState<PlayerStyle>(loadPlayerStyle)
   const [styleOpen, setStyleOpen] = useState(false)
+  const styleBtnRef = useRef<HTMLButtonElement>(null)
+  const stylePickerRef = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
   const close = () => { st.openFLS(false); if (st.theater) st.toggleTheater() }
   const closeToHome = () => { close(); location.hash = '#/home' }
   const hasAlbum = !book && !!st.currentItem?.collectionId
-  // 当前曲目是否有歌词：无歌词时隐藏「歌词」页签并自动回播放页
-  const [hasLyrics, setHasLyrics] = useState(false)
-  const [lyricsChecked, setLyricsChecked] = useState(false)
+  // 当前曲目是否有歌词：用于"切到无歌词曲目时自动收起"（用户开关），
+  // 歌词页签本身始终保留，用户可手动点进去看到"暂无歌词"提示。
+  const lyricsHasValueRef = useRef(false)
   const lyricItemId = st.currentItem?.id ?? 0
   useEffect(() => {
-    if (!lyricItemId || book) { setHasLyrics(false); setLyricsChecked(false); return }
+    if (!lyricItemId || book) { lyricsHasValueRef.current = false; return }
     let alive = true
-    setLyricsChecked(false)
     api.lyrics(lyricItemId)
       .then((l) => {
         if (!alive) return
-        setHasLyrics(!!l)
+        lyricsHasValueRef.current = !!l
         // 切到有歌词的曲目时自动展开歌词页（用户开关，默认开）
         // 仅在播放页/歌词页时自动展开，不打断用户在队列/专辑等页的操作
         if (l && lyricsPrefs.autoOpen()) {
           setStage((cur) => (cur === 'play' || cur === 'lyrics' ? 'lyrics' : cur))
         }
       })
-      .catch(() => { if (alive) setHasLyrics(false) })
-      .finally(() => { if (alive) setLyricsChecked(true) })
+      .catch(() => { if (alive) lyricsHasValueRef.current = false })
+      .finally(() => {
+        if (!alive) return
+        // 切到无歌词曲目且用户开启"自动收起"：仅在探测完成时离开歌词页一次；
+        // 之后用户手动点歌词页签仍可进入并看到"暂无歌词"提示（不被弹回）。
+        if (!lyricsPrefs.autoClose()) return
+        setStage((cur) => {
+          if (cur !== 'lyrics') return cur
+          return lyricsHasValueRef.current ? cur : 'play'
+        })
+      })
     return () => { alive = false }
   }, [lyricItemId, book])
 
   const pickStyle = (s: PlayerStyle) => { setStyle(s); savePlayerStyle(s); setStyleOpen(false) }
+
+  // 样式选择器：点击外部或 Escape 关闭（与 Select 一致的行为）
+  useEffect(() => {
+    if (!styleOpen) return
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (styleBtnRef.current?.contains(t) || stylePickerRef.current?.contains(t)) return
+      setStyleOpen(false)
+    }
+    const onDownCompat = (e: MouseEvent) => onDown(e as unknown as PointerEvent)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setStyleOpen(false) }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('mousedown', onDownCompat)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('mousedown', onDownCompat)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [styleOpen])
 
   // 切歌保持当前布局：仅当内容类型变化（音乐↔有声书）导致当前页签不适用时才回到播放页。
   // 旧实现依赖 currentItem.id，切歌会把歌词页强制打回播放页（用户报告的问题）。
@@ -61,11 +92,6 @@ export default function FullScreenPlayer() {
       return cur
     })
   }, [st.contentType, st.currentItem?.collectionId]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 无歌词时自动离开歌词页（探测完成前 hasLyrics=false 可能短暂触发，仅当确实在歌词页时处理）
-  useEffect(() => {
-    if (stage === 'lyrics' && !book && lyricsChecked && !hasLyrics && lyricItemId && lyricsPrefs.autoClose()) setStage('play')
-  }, [hasLyrics, lyricsChecked, stage, book, lyricItemId])
 
   // 浏览器返回键收起全屏页
   useEffect(() => {
@@ -123,7 +149,8 @@ export default function FullScreenPlayer() {
 
   const tabs: { id: Stage; label: string; show: boolean }[] = [
     { id: 'play', label: '播放', show: true },
-    { id: 'lyrics', label: '歌词', show: !book && (hasLyrics || !lyricsPrefs.autoClose()) },
+    // 歌词按钮始终保留：无歌词时点击也能进入歌词页看到"暂无歌词"提示
+    { id: 'lyrics', label: '歌词', show: !book },
     { id: 'album', label: '专辑', show: hasAlbum },
     { id: 'chapters', label: '章节', show: !!book },
     { id: 'bookmarks', label: '书签', show: !!book },
@@ -145,18 +172,18 @@ export default function FullScreenPlayer() {
           {st.currentItem?.bitrateKbps ? <span className="chip">{st.currentItem.bitrateKbps} kbps</span> : null}
         </div>
         <div className="fls-head-right">
-          <button className={`pbtn ${styleOpen ? 'on' : ''}`} onClick={() => setStyleOpen(!styleOpen)} aria-label="切换播放页样式" title="播放页样式"><Icon name="style" size={18} /></button>
+          <button ref={styleBtnRef} className={`pbtn ${styleOpen ? 'is-active' : ''}`} onClick={() => setStyleOpen(!styleOpen)} aria-label="切换播放页样式" aria-expanded={styleOpen} title="播放页样式"><Icon name="style" size={18} /></button>
           <button className="btn ghost fls-home" onClick={closeToHome} aria-label="返回主界面" title="返回主界面首页"><Icon name="home" size={17} /><span>主界面</span></button>
           <button className="pbtn" onClick={() => st.toggleTheater()} aria-label="影院态（F）" title="影院态"><Icon name="theater" size={18} /></button>
         </div>
       </div>
 
       {styleOpen && (
-        <div className="style-picker" role="menu" aria-label="播放页样式">
+        <div ref={stylePickerRef} className="style-picker" role="menu" aria-label="播放页样式">
           {PLAYER_STYLES.map((s) => (
             <button key={s.id} role="menuitemradio" aria-checked={style === s.id}
-              className={`style-opt ${style === s.id ? 'on' : ''}`} onClick={() => pickStyle(s.id)}>
-              <span className="style-ico">{s.icon}</span>
+              className={`style-opt ${style === s.id ? 'is-active' : ''}`} onClick={() => pickStyle(s.id)}>
+              <span className="style-ico"><Icon name={s.icon} size={18} /></span>
               <span className="style-txt"><b>{s.name}</b><small>{s.desc}</small></span>
             </button>
           ))}
@@ -177,7 +204,7 @@ export default function FullScreenPlayer() {
       <div className="fls-bottom">
         <nav className="fls-tabs" aria-label="播放页视图">
           {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.id} className={`fls-tab ${stage === t.id ? 'on' : ''}`}
+            <button key={t.id} className={`fls-tab ${stage === t.id ? 'is-active' : ''}`}
               onClick={() => setStage(t.id)} aria-pressed={stage === t.id}>{t.label}</button>
           ))}
           <button className="fls-tab" onClick={() => window.dispatchEvent(new CustomEvent('sonrai:opentimer'))}><Icon name="clock" size={15} /> 定时</button>
@@ -240,7 +267,7 @@ function ImmersiveBackdrop({ st, book }: { st: PlayerState; book: Collection | n
   if (!cid) return null
   return (
     <div className="fls-immersive-bg" aria-hidden>
-      <img src={api.artworkURL(cid, 'large')} alt="" />
+      <Artwork id={cid} size="large" className="fls-immersive-img" />
       <div className="fls-immersive-veil" />
     </div>
   )
@@ -381,7 +408,7 @@ function LyricsStage({ itemId, style, compact }: { itemId: number; style?: Playe
     <div className={`fls-stage-inner lyrics-stage ly-${lyStyle} ${compact ? 'compact' : ''}`}>
       {!compact && lyStyle !== 'minimal' && (
         <div className="lyrics-context">
-          <img className="lyrics-mini-cover" src={api.artworkURL(currentItem?.collectionId ?? 0, 'small')} alt="" />
+          <Artwork id={currentItem?.collectionId ?? 0} hasArtwork={currentItem?.hasArtwork ?? false} className="lyrics-mini-cover" />
           <div style={{ textAlign: 'left' }}>
             <div className="lyrics-title">{currentItem?.title}</div>
             <div className="lyrics-artist">{currentItem?.artist}</div>
@@ -430,7 +457,7 @@ function LyricsStage({ itemId, style, compact }: { itemId: number; style?: Playe
 // 黑胶唱臂：SVG 精细绘制。结构 = 平衡锤 → 支点轴承 → 细长主管 → 弯折关节 → 刷头（含唱针）
 function Tonearm({ playing }: { playing: boolean }) {
   return (
-    <svg className={`vinyl-tonearm ${playing ? 'on' : 'off'}`} viewBox="0 0 96 300" aria-hidden="true">
+    <svg className={`vinyl-tonearm ${playing ? 'is-active' : 'off'}`} viewBox="0 0 96 300" aria-hidden="true">
       <defs>
         {/* 主管金属：亮面 + 暗边，模拟圆柱反光 */}
         <linearGradient id="armTube" x1="0" y1="0" x2="1" y2="0">
@@ -543,7 +570,7 @@ function AlbumStage({ collectionId, onClose }: { collectionId: number; onClose: 
   return (
     <div className="fls-stage-inner album-stage">
       <div className="album-head">
-        <img className="album-cover" src={api.artworkURL(c.id, 'medium')} alt={c.title} />
+        <Artwork id={c.id} hasArtwork={!!c.artworkItemId} size="medium" className="album-cover" label={c.title} />
         <div className="album-meta">
           <div className="album-kind"><Icon name="album" size={14} /> 专辑</div>
           <h1>{c.title}</h1>
@@ -666,7 +693,7 @@ function QueueStage() {
             onDragEnd={() => setDrag(null)}>
             <span className="stage-num" title="拖拽可重排">{i === st.queueIndex && st.playing ? <Icon name="note" size={13} /> : i + 1}</span>
             <span className="stage-main">{q.title}<span className="chapter-state">{q.artist}</span></span>
-            <button className="pbtn" style={{ width: 26, height: 26, fontSize: 12 }} aria-label="从队列移除"
+            <button className="pbtn" aria-label="从队列移除"
               onClick={(e) => { e.stopPropagation(); st.queueRemove(i) }}><Icon name="close" size={12} /></button>
           </div>
         ))}
@@ -685,15 +712,7 @@ function FBtn({ children, label, kbd, onClick }: { children: React.ReactNode; la
 }
 
 function CoverBig({ c, round }: { c: { id: number; artworkItemId: number; title: string } | null; round?: boolean }) {
-  const [broken, setBroken] = useState(false)
-  const coverId = c?.artworkItemId || 0
-  const coverKey = `${c?.id || 0}-${coverId}`
-  // 封面源变化时重置 broken：切到无封面曲再切回有封面曲，必须重新尝试加载
-  useEffect(() => { setBroken(false) }, [coverKey])
-  if (!c || broken || !c.artworkItemId) {
-    return <div className={`fls-cover ${round ? 'round' : ''}`} style={{ display: 'grid', placeItems: 'center', fontSize: 90 }}><Icon name={c?.title ? 'music' : 'book'} size={90} /></div>
-  }
-  return <img className={`fls-cover ${round ? 'round' : ''}`} src={api.artworkURL(c.id, 'large')} alt={c.title} onError={() => setBroken(true)} />
+  return <Artwork id={c?.id || 0} hasArtwork={!!c?.artworkItemId} size="large" className="fls-cover" round={round} kind={c?.title ? 'music' : 'book'} label={c?.title || ''} /> 
 }
 
 // 睡眠定时（ABD-06 / AUD-UI-05）

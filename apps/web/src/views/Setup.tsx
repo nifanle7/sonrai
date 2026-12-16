@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type User } from '../api'
 import Icon, { type IconName } from '../components/Icon'
+import Select from '../components/Select'
 
 interface LibDraft { name: string; path: string; contentType: 'music' | 'audiobook' }
 
@@ -57,11 +58,9 @@ export default function Setup({ onDone }: { onDone: (u: User) => void }) {
             <p className="page-sub">填容器内路径（如 Compose 挂载的 <code>/music</code>、<code>/audiobooks</code>）。只挂一种也能跑。</p>
             {libs.map((l, i) => (
               <div className="lib-row" key={i}>
-                <select className="inp" style={{ width: 120, flex: 'none' }} value={l.contentType}
-                  onChange={(e) => setLibs(libs.map((x, j) => j === i ? { ...x, contentType: e.target.value as 'music' | 'audiobook' } : x))}>
-                  <option value="music">音乐</option>
-                  <option value="audiobook">有声书</option>
-                </select>
+                <Select value={l.contentType} style={{ width: 120, flex: 'none' }} ariaLabel="内容类型"
+                  onChange={(v) => setLibs(libs.map((x, j) => j === i ? { ...x, contentType: v as 'music' | 'audiobook' } : x))}
+                  options={[{ value: 'music', label: '音乐' }, { value: 'audiobook', label: '有声书' }]} />
                 <input className="inp" style={{ flex: 2 }} placeholder="路径，如 /music" value={l.path}
                   onChange={(e) => setLibs(libs.map((x, j) => j === i ? { ...x, path: e.target.value } : x))} />
                 <input className="inp" style={{ flex: 1, minWidth: 100 }} placeholder="名称" value={l.name}

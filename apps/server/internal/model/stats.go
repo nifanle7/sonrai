@@ -288,6 +288,7 @@ type HistoryItem struct {
 	CollectionID int64  `json:"collectionId"`
 	ContentType  string `json:"contentType"`
 	PlayedAt     int64  `json:"playedAt"`
+	HasArtwork   bool   `json:"hasArtwork"` // 所属专辑是否有封面（前端据此决定是否请求图片）
 }
 
 // History 最近播放（仅本人）。
@@ -295,8 +296,10 @@ func History(db *sql.DB, userID int64, limit int) ([]HistoryItem, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := db.Query(`SELECT p.media_item_id, mi.title, mi.artist_display, p.collection_id, mi.content_type, p.played_at
+	rows, err := db.Query(`SELECT p.media_item_id, mi.title, mi.artist_display, p.collection_id, mi.content_type, p.played_at,
+		COALESCE(c.artwork_item_id,0)!=0 OR COALESCE(c.artwork_path,'')!=''
 		FROM plays p LEFT JOIN media_items mi ON mi.id=p.media_item_id
+		LEFT JOIN collections c ON c.id=p.collection_id
 		WHERE p.user_id=? ORDER BY p.played_at DESC LIMIT ?`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -306,7 +309,9 @@ func History(db *sql.DB, userID int64, limit int) ([]HistoryItem, error) {
 	for rows.Next() {
 		var h HistoryItem
 		var title, artist sql.NullString
-		if rows.Scan(&h.MediaItemID, &title, &artist, &h.CollectionID, &h.ContentType, &h.PlayedAt) == nil {
+		var hasArt int
+		if rows.Scan(&h.MediaItemID, &title, &artist, &h.CollectionID, &h.ContentType, &h.PlayedAt, &hasArt) == nil {
+			h.HasArtwork = hasArt != 0
 			h.Title = title.String
 			h.Artist = artist.String
 			out = append(out, h)

@@ -3,9 +3,10 @@ import { api, fmtDuration, type Collection, type MediaItem, type RadioSeed } fro
 import { Card } from '../components/Cards'
 import { usePlayer } from '../player'
 import Icon, { type IconName } from '../components/Icon'
+import Artwork from '../components/Artwork'
 
 // 首页货架（BRS-09，模块化 + 可配置）：模块可显隐 / 排序 / 增删，配置存 localStorage。
-type ModuleId = 'continue' | 'recent' | 'random' | 'favorites' | 'books' | 'genres' | 'stats' | 'musicNew' | 'bookNew' | 'topRated' | 'history' | 'decades' | 'series' | 'topAlbums' | 'recentMusic' | 'dailyMix' | 'privateFm'
+type ModuleId = 'continue' | 'recent' | 'favorites' | 'books' | 'genres' | 'stats' | 'musicNew' | 'bookNew' | 'topRated' | 'history' | 'decades' | 'series' | 'topAlbums' | 'recentMusic' | 'dailyMix' | 'privateFm'
 
 type ModuleGroup = 'music' | 'book' | 'common'
 interface ModuleDef {
@@ -14,29 +15,32 @@ interface ModuleDef {
   icon: IconName
   desc: string
   group: ModuleGroup
+  /** 互斥模块：内容高度重叠，同时开启时开启一个会自动关闭另一个 */
+  exclusiveWith?: ModuleId[]
 }
 
 const MODULES: ModuleDef[] = [
-  { id: 'continue', name: '继续收听', icon: 'play', desc: '未听完的音乐与书', group: 'common' },
-  { id: 'recent', name: '最近加入', icon: 'clock', desc: '最近扫描入库', group: 'common' },
-  { id: 'random', name: '随机来点', icon: 'random', desc: '一键随机播放', group: 'music' },
+  { id: 'continue', name: '继续收听', icon: 'play', desc: '未听完的音乐与书（书乐通用，与书架继续听互斥）', group: 'common', exclusiveWith: ['books'] },
+  { id: 'recent', name: '最近加入', icon: 'clock', desc: '最近扫描入库（书乐通用，与新专辑/新书互斥）', group: 'common', exclusiveWith: ['musicNew', 'bookNew'] },
   { id: 'favorites', name: '我的收藏', icon: 'heart', desc: '收藏的专辑', group: 'common' },
-  { id: 'books', name: '书架继续听', icon: 'book', desc: '有声书进度', group: 'book' },
+  { id: 'books', name: '书架继续听', icon: 'book', desc: '有声书进度（与继续收听互斥）', group: 'book', exclusiveWith: ['continue'] },
   { id: 'genres', name: '按流派', icon: 'note', desc: '流派快捷入口', group: 'music' },
   { id: 'stats', name: '收听概览', icon: 'stats', desc: '本月听书/音乐时长', group: 'common' },
-  { id: 'musicNew', name: '新专辑', icon: 'disc', desc: '最近入库的音乐', group: 'music' },
-  { id: 'bookNew', name: '新书上架', icon: 'book', desc: '最近入库的有声书', group: 'book' },
+  { id: 'musicNew', name: '新专辑', icon: 'disc', desc: '最近入库的音乐（与最近加入互斥）', group: 'music', exclusiveWith: ['recent', 'bookNew'] },
+  { id: 'bookNew', name: '新书上架', icon: 'book', desc: '最近入库的有声书（与最近加入互斥）', group: 'book', exclusiveWith: ['recent', 'musicNew'] },
   { id: 'topRated', name: '高分专辑', icon: 'star', desc: '评分 4 星以上的音乐', group: 'music' },
-  { id: 'history', name: '最近播放', icon: 'clock', desc: '最近听过的曲目', group: 'common' },
+  { id: 'history', name: '最近播放', icon: 'clock', desc: '最近听过的曲目（书乐通用，与最近播放的音乐互斥）', group: 'common', exclusiveWith: ['recentMusic'] },
   { id: 'decades', name: '按年代', icon: 'disc', desc: '按发行年代快捷筛选', group: 'music' },
   { id: 'series', name: '系列书架', icon: 'book', desc: '有声书系列', group: 'book' },
   { id: 'topAlbums', name: '常听专辑', icon: 'disc', desc: '按播放次数排名的音乐专辑', group: 'music' },
-  { id: 'recentMusic', name: '最近播放的音乐', icon: 'clock', desc: '最近听过的曲目', group: 'music' },
+  { id: 'recentMusic', name: '最近播放的音乐', icon: 'clock', desc: '最近听过的曲目（与最近播放互斥）', group: 'music', exclusiveWith: ['history'] },
   { id: 'dailyMix', name: '今日推荐', icon: 'sparkle', desc: '每天更新的私人推荐（基于红心与历史）', group: 'music' },
   { id: 'privateFm', name: '私人 FM', icon: 'random', desc: '无限电台：红心/最近/全局种子', group: 'music' },
 ]
 
-const DEFAULT_MODULES: ModuleId[] = ['dailyMix', 'continue', 'privateFm', 'recent', 'musicNew', 'favorites', 'topAlbums', 'books']
+// 默认模块去重：recent 覆盖"最近加入"（含书乐），continue 覆盖"继续收听"（含书乐），
+// 不再同时开启 musicNew / books 等重叠模块。
+const DEFAULT_MODULES: ModuleId[] = ['dailyMix', 'continue', 'privateFm', 'recent', 'favorites', 'topAlbums']
 const CONFIG_KEY = 'sonrai:homeModules'
 
 function loadConfig(): ModuleId[] {
@@ -44,9 +48,21 @@ function loadConfig(): ModuleId[] {
     const raw = localStorage.getItem(CONFIG_KEY)
     if (!raw) return DEFAULT_MODULES
     const arr = JSON.parse(raw)
-    if (Array.isArray(arr)) return arr.filter((x) => MODULES.some((m) => m.id === x))
+    if (Array.isArray(arr)) return dedupe(arr.filter((x) => MODULES.some((m) => m.id === x)) as ModuleId[])
   } catch { /* ignore */ }
   return DEFAULT_MODULES
+}
+
+// 互斥去重：保留先出现的模块，移除与其互斥的后续模块（兼容旧配置）
+function dedupe(ids: ModuleId[]): ModuleId[] {
+  const out: ModuleId[] = []
+  for (const id of ids) {
+    const def = MODULES.find((m) => m.id === id)
+    if (def?.exclusiveWith?.some((x) => out.includes(x))) continue
+    if (out.includes(id)) continue
+    out.push(id)
+  }
+  return out
 }
 
 export default function Home() {
@@ -70,7 +86,13 @@ export default function Home() {
   }, [])
 
   const save = (next: ModuleId[]) => { setModules(next); localStorage.setItem(CONFIG_KEY, JSON.stringify(next)) }
-  const toggle = (id: ModuleId) => save(modules.includes(id) ? modules.filter((x) => x !== id) : [...modules, id])
+  const toggle = (id: ModuleId) => {
+    if (modules.includes(id)) { save(modules.filter((x) => x !== id)); return }
+    // 开启时自动关闭互斥模块（内容重叠），避免首页出现两个几乎一样的货架
+    const def = MODULES.find((m) => m.id === id)
+    const next = [...modules.filter((x) => !def?.exclusiveWith?.includes(x)), id]
+    save(dedupe(next))
+  }
   const move = (idx: number, dir: -1 | 1) => {
     const next = [...modules]
     const j = idx + dir
@@ -107,7 +129,7 @@ export default function Home() {
                   const on = modules.includes(m.id)
                   const idx = modules.indexOf(m.id)
                   return (
-                    <div key={m.id} className={`home-config-row ${on ? 'on' : ''}`}>
+                    <div key={m.id} className={`home-config-row ${on ? 'is-active' : ''}`}>
                       <button className="home-config-toggle" onClick={() => toggle(m.id)} aria-pressed={on}>
                         <Icon name={on ? 'check' : 'plus'} size={15} />
                       </button>
@@ -115,6 +137,7 @@ export default function Home() {
                       <div style={{ flex: 1 }}>
                         <b>{m.name}</b>
                         <div className="chapter-state">{m.desc}</div>
+                        {m.exclusiveWith && <span className="module-exclusive-badge" title={`开启后自动关闭：${m.exclusiveWith.map((x) => MODULES.find((d) => d.id === x)?.name || x).join('、')}`}>互斥</span>}
                       </div>
                       {on && <span className="home-config-order" title="首页显示顺序">#{idx + 1}</span>}
                       {on && <>
@@ -145,7 +168,6 @@ function HomeModule({ id, tick }: { id: ModuleId; tick: number }) {
   switch (id) {
     case 'continue': return <ContinueModule tick={tick} />
     case 'recent': return <RecentModule tick={tick} />
-    case 'random': return <RandomModule tick={tick} />
     case 'favorites': return <FavoritesModule />
     case 'books': return <BooksModule tick={tick} />
     case 'genres': return <GenresModule tick={tick} />
@@ -163,10 +185,10 @@ function HomeModule({ id, tick }: { id: ModuleId; tick: number }) {
   }
 }
 
-// 模块类型徽标（区分音乐 / 有声书 / 通用）
-function ModuleType({ kind }: { kind: ModuleGroup }) {
-  if (kind === 'common') return null
-  return <span className={`module-type-chip ${kind}`}>{kind === 'music' ? '音乐' : '有声书'}</span>
+// 模块类型徽标：已移除——首页各模块标题不再加"音乐/有声书"徽标（避免累赘）。
+// 保留空组件以免改动全部调用点。
+function ModuleType(_props: { kind: ModuleGroup }) {
+  return null
 }
 
 // ---- 继续收听 ----
@@ -227,7 +249,7 @@ function DailyMixModule({ tick }: { tick: number }) {
           const ids = new Set(list.map((i) => i.id))
           list = [...list, ...(more?.items || []).filter((i) => !ids.has(i.id))]
         }
-        if (alive) setItems(list.slice(0, 12))
+        if (alive) setItems(list.slice(0, 24))
       }).catch(() => {})
     return () => { alive = false }
   }, [today, tick])
@@ -236,12 +258,10 @@ function DailyMixModule({ tick }: { tick: number }) {
     <section className="shelf daily-mix">
       <h3><Icon name="sparkle" size={18} /> 今日推荐 <span className="page-sub" style={{ fontWeight: 400 }}>{today} · 每天更新</span><ModuleType kind="music" /></h3>
       <div className="daily-grid">
-        {items.slice(0, 6).map((m, i) => (
+        {items.slice(0, 12).map((m, i) => (
           <button key={m.id} className="daily-item" title={`播放 ${m.title}`}
             onClick={() => playQueue(items, i)}>
-            {m.hasArtwork
-              ? <img src={api.artworkURL(m.collectionId, 'small')} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
-              : <div className="daily-cover-ph" aria-hidden><Icon name="music" size={28} /></div>}
+            <Artwork id={m.collectionId} hasArtwork={m.hasArtwork} className="daily-cover" />
             <span className="daily-title">{m.title}</span>
             <small className="page-sub">{m.artist}</small>
           </button>
@@ -274,24 +294,6 @@ function PrivateFmModule() {
           </button>
         ))}
       </div>
-    </section>
-  )
-}
-
-// ---- 随机播放 ----
-function RandomModule({ tick }: { tick: number }) {
-  const [items, setItems] = useState<Collection[]>([])
-  const playRandom = usePlayer((s) => s.playRandom)
-  useEffect(() => {
-    void api.collections({ sortBy: 'addedAt', order: 'desc', limit: 30 }).then((c) => setItems(c?.items || [])).catch(() => {})
-  }, [tick])
-  if (items.length < 3) return null
-  return (
-    <section className="shelf">
-      <h3><Icon name="random" size={18} /> 随机来点？<ModuleType kind="music" /></h3>
-      <button className="btn primary" onClick={() => void playRandom('global')}>
-        <Icon name="random" size={16} /> 随机播放全部音乐（连续随机队列）
-      </button>
     </section>
   )
 }
@@ -398,14 +400,14 @@ function RecentMusicModule() {
   if (!items.length) return null
   return (
     <section className="shelf">
-      <h3><Icon name="clock" size={18} /> 最近播放的音乐<ModuleType kind="music" /></h3>
-      <div className="history-grid">
+      <h3><Icon name="clock" size={18} /> 最近播放<ModuleType kind="music" /></h3>
+      <div className="recent-music-grid">
         {items.map((h, i) => (
-          <button key={`${h.mediaItemId}-${i}`} className="history-item" title={`播放 ${h.title}`}
+          <button key={`${h.mediaItemId}-${i}`} className="recent-music-item" title={`播放 ${h.title}`}
             onClick={() => { location.hash = `#/collection/${h.collectionId}` }}>
-            <img src={api.artworkURL(h.collectionId, 'small')} alt="" className="cover" />
-            <span className="history-title">{h.title}</span>
-            <small className="page-sub">{h.artist}</small>
+            <Artwork id={h.collectionId} hasArtwork={h.hasArtwork !== false} className="recent-music-cover" />
+            <span className="recent-music-title">{h.title}</span>
+            <small className="recent-music-artist">{h.artist}</small>
           </button>
         ))}
       </div>

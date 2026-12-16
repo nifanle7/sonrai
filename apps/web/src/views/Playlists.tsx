@@ -3,7 +3,10 @@ import { api, fmtDuration, type Lyrics, type MediaItem, type Playlist, type Smar
 import { usePlayer } from '../player'
 import ShareDialog from '../components/ShareDialog'
 import Icon from '../components/Icon'
+import Select from '../components/Select'
+import Artwork from '../components/Artwork'
 import { showOSD } from '../layouts/Shell'
+import { confirmAction } from '../components/feedback'
 
 // 歌单页（PLS-01/02 / BRS-07）：列表 + 打开 + 智能歌单规则构建器
 export default function Playlists() {
@@ -31,8 +34,7 @@ function PlaylistCard({ p, onOpen }: { p: Playlist; onOpen: () => void }) {
   return (
     <div className="card" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>
       {p.coverArtworkId ? (
-        <img className="cover" src={api.artworkURL(p.coverArtworkId, 'medium')} alt=""
-          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
+        <Artwork id={p.coverArtworkId} size="medium" className="cover" />
       ) : (
         <div className="cover" style={{ display: 'grid', placeItems: 'center', fontSize: 42, background: p.isSmart ? 'linear-gradient(160deg,#2dd4bf,#7c5cff)' : 'var(--grad-cover)' }}>
           <Icon name={p.isSmart ? 'sparkle' : 'playlist'} size={16} />
@@ -78,7 +80,7 @@ function PlaylistDetail({ id, onClose }: { id: number; onClose: () => void }) {
     setSel(new Set())
   }
   const bulkRemove = async () => {
-    if (!confirm(`从歌单移除 ${sel.size} 首？不会删除曲库文件。`)) return
+    if (!await confirmAction({ title: '移出歌单', message: `从歌单移除 ${sel.size} 首？不会删除曲库文件。`, confirmText: '移出' })) return
     await Promise.all([...sel].map((id) => api.removePlaylistTrack(p.id, id).catch(() => null)))
     showOSD(`已移出 ${sel.size} 首`)
     setSel(new Set()); reload()
@@ -119,11 +121,9 @@ function PlaylistDetail({ id, onClose }: { id: number; onClose: () => void }) {
                 <span className="page-sub">已选 {sel.size} 首</span>
                 <button className="btn ghost" onClick={() => void bulkFavorite(true)}><Icon name="heart" size={14} /> 喜欢</button>
                 <button className="btn ghost" onClick={() => void bulkFavorite(false)}><Icon name="heart" size={14} /> 取消喜欢</button>
-                <select className="btn ghost" value="" onChange={(e) => { if (e.target.value) void bulkRate(Number(e.target.value)) }}
-                  aria-label="批量评分">
-                  <option value="">批量评分…</option>
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 星</option>)}
-                </select>
+                <Select className="btn ghost" value="" ariaLabel="批量评分"
+                  onChange={(v) => { if (v) void bulkRate(Number(v)) }}
+                  options={[{ value: '', label: '批量评分…' }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} 星` }))]} />
                 <button className="btn ghost" onClick={() => void bulkRemove()} title="从歌单移除（不删除文件）"><Icon name="close" size={14} /> 移出歌单</button>
                 <button className="btn ghost" onClick={() => setSel(new Set<number>())}>取消</button>
               </>
@@ -193,17 +193,19 @@ function PlaylistEditor({ onDone }: { onDone: () => void }) {
               const f = RULE_FIELDS.find((x) => x.id === r.field)!
               return (
                 <div key={i} className="lib-row">
-                  <select className="inp" style={{ flex: 2 }} value={r.field} onChange={(e) => {
-                    const nf = RULE_FIELDS.find((x) => x.id === e.target.value)!
-                    setRules(rules.map((x, j) => j === i ? { field: nf.id as string, op: nf.ops[0][0], value: '' } : x))
-                  }}>{RULE_FIELDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
-                  <select className="inp" style={{ flex: 1 }} value={r.op} onChange={(e) => setRules(rules.map((x, j) => j === i ? { ...x, op: e.target.value } : x))}>
-                    {f.ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
+                  <Select style={{ flex: 2 }} value={r.field} ariaLabel="规则字段"
+                    onChange={(v) => {
+                      const nf = RULE_FIELDS.find((x) => x.id === v)!
+                      setRules(rules.map((x, j) => j === i ? { field: nf.id as string, op: nf.ops[0][0], value: '' } : x))
+                    }}
+                    options={RULE_FIELDS.map((x) => ({ value: x.id, label: x.label }))} />
+                  <Select style={{ flex: 1 }} value={r.op} ariaLabel="规则操作符"
+                    onChange={(v) => setRules(rules.map((x, j) => j === i ? { ...x, op: v } : x))}
+                    options={f.ops.map(([v, l]) => ({ value: v, label: l }))} />
                   {(r.field === 'favorite' || r.field === 'played') ? (
-                    <select className="inp" style={{ flex: 1 }} value={r.value} onChange={(e) => setRules(rules.map((x, j) => j === i ? { ...x, value: e.target.value } : x))}>
-                      <option value="true">是</option><option value="false">否</option>
-                    </select>
+                    <Select style={{ flex: 1 }} value={r.value} ariaLabel="规则值"
+                      onChange={(v) => setRules(rules.map((x, j) => j === i ? { ...x, value: v } : x))}
+                      options={[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]} />
                   ) : (
                     <input className="inp" style={{ flex: 1 }} value={r.value} placeholder="值" onChange={(e) => setRules(rules.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
                   )}

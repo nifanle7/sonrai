@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"sonrai/internal/auth"
+	"sonrai/internal/artwork"
 	"sonrai/internal/lyrics"
 	"sonrai/internal/model"
 	"sonrai/internal/stream"
@@ -31,17 +32,18 @@ import (
 
 const apiVersion = "1.16.1"
 const serverName = "sonrai"
-const serverVersion = "0.2.0"
+const serverVersion = "0.3.0"
 
 type Handler struct {
 	db     *sql.DB
 	log    *slog.Logger
 	store  *auth.Store
 	engine *stream.Engine
+	art    *artwork.Store
 }
 
-func NewHandler(db *sql.DB, log *slog.Logger, store *auth.Store, engine *stream.Engine) *Handler {
-	return &Handler{db: db, log: log, store: store, engine: engine}
+func NewHandler(db *sql.DB, log *slog.Logger, store *auth.Store, engine *stream.Engine, art *artwork.Store) *Handler {
+	return &Handler{db: db, log: log, store: store, engine: engine, art: art}
 }
 
 // Register 挂载全部端点（`.view` 与无后缀两种写法等价）。
@@ -62,13 +64,37 @@ func (h *Handler) Register(mux *http.ServeMux, basePath string) {
 		{"getSong", h.song},
 		{"getAlbumList", h.albumList2},
 		{"getAlbumList2", h.albumList2},
-		{"getStarred", h.starred2},
+		{"getStarred", h.starred},   // 旧端点：响应元素名必须是 <starred>
 		{"getStarred2", h.starred2},
+		{"getScanStatus", h.scanStatus},
+		{"getPlaylists", h.playlists},
+		{"getArtistInfo2", h.artistInfo2},
+		{"getGenres", h.genres},
+		{"getSongsByGenre", h.songsByGenre},
+		{"getTopSongs", h.topSongs},
+		{"getRandomSongs", h.randomSongs},
+		{"getPlayQueue", h.getPlayQueue},
+		{"savePlayQueue", h.savePlayQueue},
+		{"reportPlayback", h.reportPlayback},
+		{"getStatistics", h.statistics},
+		{"getCoverArt", h.coverArt},
+		{"getLyricsBySongId", h.lyricsBySongID}, // OpenSubsonic songLyrics 扩展：lyricsList 结构
+		{"getSimilarSongs", h.similarSongs},
+		{"getSimilarSongs2", h.similarSongs},
+		{"getPlaylist", h.getPlaylist},
+		{"createPlaylist", h.createPlaylist},
+		{"updatePlaylist", h.updatePlaylist},
+		{"deletePlaylist", h.deletePlaylist},
+		{"getUser", h.getUser},
+		{"star", h.star},
+		{"unstar", h.unstar},
+		{"setRating", h.setRating},
 		{"search3", h.search3},
 		{"stream", h.stream},
 		{"download", h.stream},
 		{"scrobble", h.scrobble},
 		{"songLyrics", h.songLyrics}, // OpenSubsonic 扩展（API-02）
+		{"getLyrics", h.getLyrics},   // Subsonic 经典端点：按 artist/title 搜索歌词
 		{"getBooks", h.getBooks},
 		{"getBook", h.getBook},
 		{"getBooksWithEffects", h.getBooks}, // 兼容别名（API-02）
@@ -88,7 +114,7 @@ func (h *Handler) Register(mux *http.ServeMux, basePath string) {
 
 // ---------- 应答封装 ----------
 
-func (h *Handler) ok(w http.ResponseWriter, payload map[string]any) {
+func (h *Handler) ok(w http.ResponseWriter, r *http.Request, payload map[string]any) {
 	resp := map[string]any{
 		"version": apiVersion, "type": serverName, "serverVersion": serverVersion,
 		"openSubsonic": true, "status": "ok",
@@ -96,27 +122,44 @@ func (h *Handler) ok(w http.ResponseWriter, payload map[string]any) {
 	for k, v := range payload {
 		resp[k] = v
 	}
-	h.write(w, map[string]any{"subsonic-response": resp})
+	h.write(w, r, map[string]any{"subsonic-response": resp})
 }
 
 // Subsonic 错误码（规范）：10 必填参数缺失 / 40 认证失败 / 51 权限不足 / 70 实体不存在。
-func (h *Handler) fail(w http.ResponseWriter, code int, msg string) {
-	h.write(w, map[string]any{"subsonic-response": map[string]any{
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, code int, msg string) {
+	h.write(w, r, map[string]any{"subsonic-response": map[string]any{
 		"version": apiVersion, "type": serverName, "serverVersion": serverVersion,
 		"openSubsonic": true, "status": "failed",
 		"error": map[string]any{"code": code, "message": msg},
 	}})
 }
 
-func (h *Handler) write(w http.ResponseWriter, v any) {
+func (h *Handler) write(w http.ResponseWriter, r *http.Request, v any) {
+	// Subsonic 规范：f 缺省为 xml；仅 f=json/jsonp 返回 JSON。
+	// 音流等客户端不发 f 参数且按 XML 解析，必须遵守此默认。
+	if wantsXML(r.URL.Query().Get("f")) {
+		b, err := marshalSubsonicXML(v)
+		if err == nil {
+			w.Header().Set("Content-Type", "application/xml;charset=UTF-8")
+			_, _ = w.Write(b)
+			return
+		}
+		h.log.Warn("XML 序列化失败，回退 JSON", "err", err)
+	} else {
+		// JSON 模式：把内部 #text 约定转成规范要求的 value 字段。
+		v = normalizeJSONText(v)
+	}
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 	_ = json.NewEncoder(w).Encode(v)
 }
 
 // authed 解析 Subsonic 凭据：u+p（明文/enc:）或 u+t+s（token+salt）或直接 token/API Key 作为 t。
 func (h *Handler) authed(r *http.Request) (*auth.User, int, string) {
-	_ = r.ParseForm() // 支持 formPost 扩展
-	q := r.URL.Query()
+	// ParseForm 合并 URL query 与 POST 表单体（OpenSubsonic formPost 扩展）。
+	if err := r.ParseForm(); err != nil {
+		return nil, 10, "参数解析失败"
+	}
+	q := r.Form
 	username := q.Get("u")
 	if username == "" {
 		return nil, 10, "必填参数缺失：u"
@@ -139,9 +182,13 @@ func (h *Handler) authed(r *http.Request) (*auth.User, int, string) {
 		if u, err := h.store.APIKeyUser(t); err == nil && u.Username == username {
 			return u, 0, ""
 		}
-		// md5(password+salt) 语义无法在不存明文的前提下校验 → 明确拒绝并提示用 API Key（文档说明）
-		if _, ok := q["s"]; ok {
-			return nil, 40, "token+salt 暂不支持，请使用 u+p 或个人 API Key（见文档 USR-02）"
+		// Subsonic 标准 token+salt：t = md5(password + salt)。
+		// 服务端用加密保存的口令副本复算 token（不落明文，见 auth/token.go）。
+		if salt := q.Get("s"); salt != "" && h.store.CheckSubsonicToken(username, t, salt) {
+			u, err := h.store.GetUserByUsername(username)
+			if err == nil {
+				return u, 0, ""
+			}
 		}
 		return nil, 40, "认证失败"
 	}
@@ -157,18 +204,16 @@ func (h *Handler) authed(r *http.Request) (*auth.User, int, string) {
 
 func (h *Handler) ping(w http.ResponseWriter, r *http.Request) {
 	if _, code, msg := h.authed(r); code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
-	h.ok(w, nil)
+	h.ok(w, r, nil)
 }
 
 func (h *Handler) openSubsonicExtensions(w http.ResponseWriter, r *http.Request) {
-	if _, code, msg := h.authed(r); code != 0 {
-		h.fail(w, code, msg)
-		return
-	}
-	h.ok(w, map[string]any{"openSubsonicExtensions": []map[string]any{
+	// OpenSubsonic 规范：getOpenSubsonicExtensions 必须公开访问，不要求认证。
+	// 音流（Musiver）等客户端在登录阶段无凭据调用它来探测扩展支持。
+	h.ok(w, r, map[string]any{"openSubsonicExtensions": []map[string]any{
 		{"name": "transcodeOffset", "versions": []int{1}},
 		{"name": "formPost", "versions": []int{1}},
 		{"name": "songLyrics", "versions": []int{1}},
@@ -177,10 +222,10 @@ func (h *Handler) openSubsonicExtensions(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) license(w http.ResponseWriter, r *http.Request) {
 	if _, code, msg := h.authed(r); code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
-	h.ok(w, map[string]any{"license": map[string]any{"valid": true}})
+	h.ok(w, r, map[string]any{"license": map[string]any{"valid": true}})
 }
 
 type musicFolderJSON struct {
@@ -191,12 +236,12 @@ type musicFolderJSON struct {
 func (h *Handler) musicFolders(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	libs, err := model.ListLibraries(h.db)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	folders := []musicFolderJSON{}
@@ -206,7 +251,7 @@ func (h *Handler) musicFolders(w http.ResponseWriter, r *http.Request) {
 		}
 		folders = append(folders, musicFolderJSON{ID: l.ID, Name: fmt.Sprintf("%s · %s", l.Name, l.ContentType)})
 	}
-	h.ok(w, map[string]any{"musicFolders": map[string]any{"musicFolder": folders}})
+	h.ok(w, r, map[string]any{"musicFolders": map[string]any{"musicFolder": folders}})
 }
 
 // ---------- ID 编解码 ----------
@@ -245,12 +290,12 @@ type artistJSON struct {
 func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	names, counts, err := h.artistFacets(u)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	byInitial := map[string][]artistJSON{}
@@ -262,7 +307,7 @@ func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 	for _, k := range sortedKeys(byInitial) {
 		idxs = append(idxs, map[string]any{"name": k, "artist": byInitial[k]})
 	}
-	h.ok(w, map[string]any{"artists": map[string]any{"ignored": "", "index": idxs}})
+	h.ok(w, r, map[string]any{"artists": map[string]any{"ignored": "", "index": idxs}})
 }
 
 // artistFacets：音乐按专辑艺术家、有声书按作者/朗读者聚合（BRS-01 / BRS-10 侧车）。
@@ -278,29 +323,26 @@ func (h *Handler) artistFacets(u *auth.User) ([]string, []int, error) {
 		}
 	}
 	counts := map[string]int{}
-	rows, err := h.db.Query(`SELECT album_artist, authors, narrators, library_id FROM collections`)
+	// 音乐艺术家只取音乐专辑的 album_artist：
+	// 混入会把有声书作者（刘慈欣）和客户端伪艺术家（_broadcast_）显示成"未知"。
+	rows, err := h.db.Query(`SELECT album_artist, library_id FROM collections WHERE content_type='music'`)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var aa, authors, narrators string
+		var aa string
 		var lid int64
-		if err := rows.Scan(&aa, &authors, &narrators, &lid); err != nil {
+		if err := rows.Scan(&aa, &lid); err != nil {
 			continue
 		}
 		if !allowed[lid] {
 			continue
 		}
-		var names []string
-		if aa != "" {
-			names = append(names, aa)
+		if !isRealArtistName(aa) {
+			continue
 		}
-		names = append(names, jsonStrings(authors)...)
-		names = append(names, jsonStrings(narrators)...)
-		for _, n := range uniqStrings(names) {
-			counts[n]++
-		}
+		counts[aa]++
 	}
 	var outNames []string
 	var outCounts []int
@@ -317,22 +359,22 @@ func (h *Handler) artistFacets(u *auth.User) ([]string, []int, error) {
 func (h *Handler) artist(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	id := r.URL.Query().Get("id")
 	kind, n, err := decID(id)
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	name := h.artistNameByHash(n, kind)
 	albums, err := h.albumsForArtist(u, name)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
-	h.ok(w, map[string]any{"artist": map[string]any{
+	h.ok(w, r, map[string]any{"artist": map[string]any{
 		"id": id, "name": name, "albumCount": len(albums), "album": albums,
 	}})
 }
@@ -363,12 +405,14 @@ type albumJSON struct {
 	ArtistID    string  `json:"artistId,omitempty"`
 	CoverArt    string  `json:"coverArt,omitempty"`
 	SongCount   int     `json:"songCount"`
-	Duration    float64 `json:"duration"`
+	Duration    int64   `json:"duration"`   // 秒（Subsonic XSD 为整型）
 	Created     string  `json:"created,omitempty"`
 	Year        int     `json:"year,omitempty"`
 	Genre       string  `json:"genre,omitempty"`
 	Type        string  `json:"contentType,omitempty"` // OpenSubsonic
 	Compilation bool    `json:"compilation,omitempty"`
+	Starred     string  `json:"starred,omitempty"`
+	UserRating  int     `json:"userRating,omitempty"`
 }
 
 func (h *Handler) albumsForArtist(u *auth.User, name string) ([]albumJSON, error) {
@@ -399,7 +443,7 @@ func (h *Handler) albumsForArtist(u *auth.User, name string) ([]albumJSON, error
 		out = append(out, albumJSON{
 			ID: encID("al", id), Parent: encID("mf", lid), Name: title, Title: title, Artist: aa,
 			ArtistID: encID("ar", hashString(aa)), CoverArt: coverID(int64(artwork)),
-			SongCount: n, Duration: dur, Year: year, Genre: firstOf(jsonStrings(genres)),
+			SongCount: n, Duration: int64(dur), Year: year, Genre: firstOf(jsonStrings(genres)),
 			Type: typeTag(ct), Compilation: comp != 0,
 		})
 	}
@@ -419,7 +463,7 @@ type songJSON struct {
 	Disc        int     `json:"disc,omitempty"`
 	Year        int     `json:"year,omitempty"`
 	Genre       string  `json:"genre,omitempty"`
-	Duration    float64 `json:"duration"`
+	Duration    int64   `json:"duration"`   // 秒（Subsonic XSD 为整型）
 	BitRate     int     `json:"bitRate,omitempty"`
 	Size        int64   `json:"size,omitempty"`
 	Suffix      string  `json:"suffix,omitempty"`
@@ -429,33 +473,44 @@ type songJSON struct {
 	Created     string  `json:"created,omitempty"`
 	PlayCount   int64   `json:"playCount,omitempty"`
 	MediaItemID int64   `json:"mediaItemId,omitempty"`
+	Starred     string  `json:"starred,omitempty"`    // 收藏时间（RFC3339，空=未收藏）
+	UserRating  int     `json:"userRating,omitempty"` // 1-5 星
+	Played      string  `json:"played,omitempty"`     // 最后播放时间（RFC3339）
 }
 
 func (h *Handler) album(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	c, err := model.GetCollection(h.db, id)
 	if err != nil || c == nil {
-		h.fail(w, 70, "专辑/书不存在")
+		h.fail(w, r, 70, "专辑/书不存在")
 		return
 	}
 	if !h.canAccess(u, c.LibraryID) {
-		h.fail(w, 51, "无权访问该曲库")
+		h.fail(w, r, 51, "无权访问该曲库")
 		return
 	}
 	songs := h.collectionSongs(c)
+	h.decorateSongs(u, songs)
 	entries := map[string]any{
 		"id": encID("al", c.ID), "name": c.Title, "title": c.Title, "artist": displayOf(c),
-		"songCount": len(songs), "duration": c.DurationSec,
+		"songCount": len(songs), "duration": int64(c.DurationSec),
 		"created": time.Unix(0, 0).Format(time.RFC3339), "coverArt": coverID(c.ArtworkItemID),
+	}
+	// 专辑自身的收藏/评分状态
+	if model.IsFavorite(h.db, u.ID, "collection", c.ID) {
+		entries["starred"] = time.Now().UTC().Format(time.RFC3339)
+	}
+	if r0 := model.GetRating(h.db, u.ID, "collection", c.ID); r0 > 0 {
+		entries["userRating"] = r0
 	}
 	if c.ContentType == model.ContentTypeAudiobook {
 		entries["contentType"] = "audiobook"
@@ -465,30 +520,40 @@ func (h *Handler) album(w http.ResponseWriter, r *http.Request) {
 		entries["seriesPosition"] = c.SeriesPosition
 		entries["chapterSource"] = c.ChapterSource
 	}
-	h.ok(w, map[string]any{"album": entries, "song": songs})
+	// Subsonic/ID3 规范：getAlbum 的 song 列表应嵌套在 album 内（AlbumID3WithSongs）。
+	// 音流等 XML 客户端按此结构解析才能拿到曲目并播放。
+	entries["song"] = songs
+	payload := map[string]any{"album": entries}
+	if !wantsXML(r.URL.Query().Get("f")) {
+		// JSON 客户端兼容：部分老客户端也读顶层 song。
+		payload["song"] = songs
+	}
+	h.ok(w, r, payload)
 }
 
 func (h *Handler) song(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	m, err := model.GetItem(h.db, id)
 	if err != nil || m == nil {
-		h.fail(w, 70, "曲目不存在")
+		h.fail(w, r, 70, "曲目不存在")
 		return
 	}
 	if !h.canAccess(u, m.LibraryID) {
-		h.fail(w, 51, "无权访问")
+		h.fail(w, r, 51, "无权访问")
 		return
 	}
-	h.ok(w, map[string]any{"song": h.songJSON(m)})
+	sj := []songJSON{h.songJSONWithAlbum(m)}
+	h.decorateSongs(u, sj)
+	h.ok(w, r, map[string]any{"song": sj[0]})
 }
 
 // songLyrics 对应 OpenSubsonic songLyrics.view（API-02）：返回逐行同步歌词。
@@ -496,25 +561,25 @@ func (h *Handler) song(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) songLyrics(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	m, err := model.GetItem(h.db, id)
 	if err != nil || m == nil {
-		h.fail(w, 70, "曲目不存在")
+		h.fail(w, r, 70, "曲目不存在")
 		return
 	}
 	if !h.canAccess(u, m.LibraryID) {
-		h.fail(w, 51, "无权访问")
+		h.fail(w, r, 51, "无权访问")
 		return
 	}
 	if m.ContentType == "audiobook" {
-		h.fail(w, 70, "有声书无歌词")
+		h.fail(w, r, 70, "有声书无歌词")
 		return
 	}
 	// 同名歌词文件
@@ -528,7 +593,7 @@ func (h *Handler) songLyrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if text == "" {
-		h.fail(w, 70, "无歌词")
+		h.fail(w, r, 70, "无歌词")
 		return
 	}
 	l := lyrics.Parse(text)
@@ -545,13 +610,13 @@ func (h *Handler) songLyrics(w http.ResponseWriter, r *http.Request) {
 	} else {
 		out["line"] = []map[string]any{{"start": 0, "value": l.Plain}}
 	}
-	h.ok(w, map[string]any{"lyrics": out})
+	h.ok(w, r, map[string]any{"lyrics": out})
 }
 
 func (h *Handler) albumList2(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	q := r.URL.Query()
@@ -560,9 +625,21 @@ func (h *Handler) albumList2(w http.ResponseWriter, r *http.Request) {
 	offset := atoiOr(q.Get("offset"), 0)
 
 	cq := model.CollectionQuery{Limit: limit, Offset: offset}
+	cq.ContentType = "music" // 统计/列表默认只给音乐（有声书走 books 族）
 	switch listType {
-	case "newest", "recent":
+	case "newest":
 		cq.SortBy, cq.Order = "addedAt", "desc"
+	case "recent":
+		// 最近收听：按最后播放/收听时间（PLA-06）
+		cq.SortBy, cq.Order = "lastListened", "desc"
+		cq.UserID = u.ID
+	case "frequent":
+		// 最常播放：按真实播放次数（BRS-02）
+		cq.SortBy, cq.Order = "playCount", "desc"
+	case "highest":
+		// 最高评分：按用户评分（BRS-02）
+		cq.SortBy, cq.Order = "rating", "desc"
+		cq.UserID = u.ID
 	case "random":
 		cq.SortBy, cq.Order = "addedAt", "desc"
 	case "alphabeticalByName":
@@ -582,7 +659,7 @@ func (h *Handler) albumList2(w http.ResponseWriter, r *http.Request) {
 	}
 	list, _, err := model.ListCollections(h.db, cq)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	var albums []albumJSON
@@ -592,22 +669,27 @@ func (h *Handler) albumList2(w http.ResponseWriter, r *http.Request) {
 		}
 		albums = append(albums, h.albumJSON(c))
 	}
-	h.ok(w, map[string]any{"albumList2": map[string]any{"album": albums}})
+	h.ok(w, r, map[string]any{"albumList2": map[string]any{"album": albums}})
 }
 
 func (h *Handler) albumJSON(c *model.Collection) albumJSON {
 	return albumJSON{
 		ID: encID("al", c.ID), Parent: encID("mf", c.LibraryID), Name: c.Title, Title: c.Title,
 		Artist: displayOf(c), ArtistID: encID("ar", hashString(displayOf(c))),
-		CoverArt: coverID(c.ArtworkItemID), SongCount: c.NumItems, Duration: c.DurationSec,
+		CoverArt: coverID(c.ArtworkItemID), SongCount: c.NumItems, Duration: int64(c.DurationSec),
 		Year: c.Year, Genre: firstOf(c.Genres), Type: typeTag(c.ContentType), Compilation: c.Compilation,
 	}
 }
 
 func (h *Handler) starred2(w http.ResponseWriter, r *http.Request) {
+	h.starredAs(w, r, "starred2")
+}
+
+// starredAs 按指定元素名输出收藏结果（getStarred → <starred>，getStarred2 → <starred2>）。
+func (h *Handler) starredAs(w http.ResponseWriter, r *http.Request, elem string) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	cids, _ := model.ListFavorites(h.db, u.ID, "collection")
@@ -620,26 +702,68 @@ func (h *Handler) starred2(w http.ResponseWriter, r *http.Request) {
 	mids, _ := model.ListFavorites(h.db, u.ID, "media_item")
 	var songs []songJSON
 	for _, id := range mids {
-		if m, _ := model.GetItem(h.db, id); m != nil && h.canAccess(u, m.LibraryID) {
-			songs = append(songs, h.songJSON(m))
+		if m, _ := model.GetItem(h.db, id); isMusicItem(m) && h.canAccess(u, m.LibraryID) {
+			songs = append(songs, h.songJSONWithAlbum(m))
 		}
 	}
-	h.ok(w, map[string]any{"starred2": map[string]any{"song": songs, "album": albums, "artist": []artistJSON{}}})
+	h.ok(w, r, map[string]any{elem: map[string]any{"song": songs, "album": albums, "artist": []artistJSON{}}})
 }
 
 func (h *Handler) search3(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("query"))
 	songs, albums, artists := []songJSON{}, []albumJSON{}, []artistJSON{}
-	if q == "" {
-		h.ok(w, map[string]any{"searchResult3": map[string]any{"song": songs, "album": albums, "artist": artists}})
+	// 音流（Musiver）等客户端用 query=""（字面双引号）或空串表示"列出全部歌曲"。
+	bare := strings.Trim(q, `"`)
+	bare = strings.TrimSpace(bare)
+	if bare == "" {
+		// 全库浏览（音流用 query="" 表示"全部音乐"）：
+		// 必须支持 songOffset/albumOffset/artistOffset 分页，否则客户端每页拿到
+		// 同一批数据，追加后就是"曲目重复"。仅返回音乐，不含有声书。
+		songCount := atoiOr(r.URL.Query().Get("songCount"), 100)
+		songOffset := atoiOr(r.URL.Query().Get("songOffset"), 0)
+		albumCount := atoiOr(r.URL.Query().Get("albumCount"), 0)
+		albumOffset := atoiOr(r.URL.Query().Get("albumOffset"), 0)
+		artistCount := atoiOr(r.URL.Query().Get("artistCount"), 0)
+		artistOffset := atoiOr(r.URL.Query().Get("artistOffset"), 0)
+
+		if albumCount > 0 {
+			list, _, err := model.ListCollections(h.db, model.CollectionQuery{ContentType: "music", SortBy: "addedAt", Order: "desc", Limit: albumCount, Offset: albumOffset})
+			if err == nil {
+				for _, c := range list {
+					if !h.canAccess(u, c.LibraryID) {
+						continue
+					}
+					albums = append(albums, h.albumJSON(c))
+				}
+			}
+		}
+		if songCount > 0 {
+			if ms, err := model.SearchItemsPage(h.db, "%", "music", songCount, songOffset); err == nil {
+				for _, m := range ms {
+					if !h.canAccess(u, m.LibraryID) {
+						continue
+					}
+					songs = append(songs, h.songJSONWithAlbum(m))
+				}
+			}
+		}
+		if artistCount > 0 {
+			names, counts, _ := h.artistFacets(u)
+			for i := artistOffset; i < len(names) && len(artists) < artistCount; i++ {
+				artists = append(artists, artistJSON{ID: encID("ar", hashString(names[i])), Name: names[i], AlbumCount: counts[i]})
+			}
+		}
+		h.decorateSongs(u, songs)
+		h.decorateAlbums(u, albums)
+		h.ok(w, r, map[string]any{"searchResult3": map[string]any{"song": songs, "album": albums, "artist": artists}})
 		return
 	}
-	like := "%" + strings.ToLower(q) + "%"
+	like := "%" + strings.ToLower(bare) + "%"
 	if cs, err := model.SearchCollectionsLike(h.db, like, 30); err == nil {
 		for _, c := range cs {
 			if !h.canAccess(u, c.LibraryID) {
@@ -648,12 +772,17 @@ func (h *Handler) search3(w http.ResponseWriter, r *http.Request) {
 			albums = append(albums, h.albumJSON(c))
 		}
 	}
-	if ms, err := model.SearchItemsLike(h.db, like, 30); err == nil {
+	songCount := atoiOr(r.URL.Query().Get("songCount"), 0)
+	songOffset := atoiOr(r.URL.Query().Get("songOffset"), 0)
+	if songCount == 0 {
+		songCount = 30
+	}
+	if ms, err := model.SearchItemsPage(h.db, like, "music", songCount, songOffset); err == nil {
 		for _, m := range ms {
 			if !h.canAccess(u, m.LibraryID) {
 				continue
 			}
-			songs = append(songs, h.songJSON(m))
+			songs = append(songs, h.songJSONWithAlbum(m))
 		}
 	}
 	names, counts, _ := h.artistFacets(u)
@@ -666,7 +795,9 @@ func (h *Handler) search3(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.ok(w, map[string]any{"searchResult3": map[string]any{"song": songs, "album": albums, "artist": artists}})
+	h.decorateSongs(u, songs)
+	h.decorateAlbums(u, albums)
+	h.ok(w, r, map[string]any{"searchResult3": map[string]any{"song": songs, "album": albums, "artist": artists}})
 }
 
 // ---------- 串流 ----------
@@ -674,26 +805,26 @@ func (h *Handler) search3(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	m, err := model.GetItem(h.db, id)
 	if err != nil || m == nil {
-		h.fail(w, 70, "曲目不存在")
+		h.fail(w, r, 70, "曲目不存在")
 		return
 	}
 	if !h.canAccess(u, m.LibraryID) {
-		h.fail(w, 51, "无权访问")
+		h.fail(w, r, 51, "无权访问")
 		return
 	}
 	if m.Protected {
 		// ABD-13 硬边界：明确拒绝并给出原因
-		h.fail(w, 40, "DRM 保护文件：不解析、不转码、不播放；请在购买平台合法导出为 MP3/M4B")
+		h.fail(w, r, 40, "DRM 保护文件：不解析、不转码、不播放；请在购买平台合法导出为 MP3/M4B")
 		return
 	}
 	q := r.URL.Query()
@@ -703,9 +834,29 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		maxBitrate = u.MaxBitrate
 	}
 	// OpenSubsonic transcodeOffset：以秒给出文件内起点
-	offset := atofOr(q.Get("offsetSeconds"), atofOr(q.Get("offset"), 0))
+	// OpenSubsonic transcodeOffset 规范的参数名是 timeOffset。
+	// 客户端看到我们声明该扩展后，会在续播/起播时带上 timeOffset；之前未解析，
+	// 导致总是从头返回、客户端再 seek 回去 —— 表现为进度条开始播放时快速抖动。
+	offset := atofOr(q.Get("timeOffset"),
+		atofOr(q.Get("offsetSeconds"), atofOr(q.Get("offset"), 0)))
 	tempo := atofOr(q.Get("tempo"), 0)
 	ext := strings.ToLower(filepath.Ext(m.Path))
+	// estimateContentLength=true 时，转码响应要带预估 Content-Length（Subsonic 1.8+）。
+	// 没有它客户端只能按 chunked 流猜测总时长，估算值随网速波动 → 进度条总时长来回跳。
+	// 预估口径：剩余时长 × 目标码率 + 3% 余量（与 Subsonic 官方行为一致）。
+	estimate := strings.EqualFold(q.Get("estimateContentLength"), "true")
+	if estimate && stream.NeedsEncode(ext, target, "mp3") {
+		br := maxBitrate
+		if br <= 0 {
+			br = 192 // 与 stream engine 的默认码率档一致
+		}
+		remain := m.DurationSec - offset
+		if remain > 0 {
+			est := int64(float64(br) * 1000 / 8 * remain * 1.03)
+			w.Header().Set("Content-Length", strconv.FormatInt(est, 10))
+			w.Header().Set("X-Content-Length-Only", "true") // 调试标记：该长度为估算
+		}
+	}
 	// Subsonic 客户端默认期望 MP3/原始；raw 或空 → 直出优先
 	if err := h.engine.ServeItem(w, r, m.Path, ext, offset, target, "mp3", maxBitrate, tempo); err != nil {
 		h.log.Warn("Subsonic 串流失败", "id", id, "err", err)
@@ -721,29 +872,29 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) scrobble(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_ = r.ParseForm()
 	_ = r.PostForm
 	idStr := firstNonEmpty(r.FormValue("id"), r.URL.Query().Get("id"))
 	if idStr == "" {
-		h.fail(w, 10, "id 必填")
+		h.fail(w, r, 10, "id 必填")
 		return
 	}
 	_, mediaID, err := decID(idStr)
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	m, _ := model.GetItem(h.db, mediaID)
 	if m == nil {
-		h.fail(w, 70, "曲目不存在")
+		h.fail(w, r, 70, "曲目不存在")
 		return
 	}
 	sub := firstNonEmpty(r.FormValue("submission"), r.URL.Query().Get("submission"))
 	if sub != "true" {
-		h.ok(w, nil) // 正在播放通知：M0 不入库
+		h.ok(w, r, nil) // 正在播放通知：M0 不入库
 		return
 	}
 	pos := int64(atofOr(firstNonEmpty(r.FormValue("time"), r.URL.Query().Get("time")), 0))
@@ -757,15 +908,15 @@ func (h *Handler) scrobble(w http.ResponseWriter, r *http.Request) {
 		p := &model.Progress{UserID: u.ID, CollectionID: m.CollectionID, MediaItemID: m.ID,
 			ContentType: m.ContentType, PositionSec: seconds, Device: "subsonic", UpdatedAt: time.Now().Unix()}
 		if _, err := model.SaveProgress(h.db, p, false); err != nil {
-			h.fail(w, 0, err.Error())
+			h.fail(w, r, 0, err.Error())
 			return
 		}
-		h.ok(w, nil)
+		h.ok(w, r, nil)
 		return
 	}
 	// 音乐：仅在过 50% 或 30 秒时计次（BRS-14 口径由客户端判定，服务端此处记录一次）
 	_ = model.RecordPlay(h.db, u.ID, m.ID, m.CollectionID)
-	h.ok(w, nil)
+	h.ok(w, r, nil)
 }
 
 // ---------- 书籍族 ----------
@@ -780,7 +931,7 @@ type bookJSON struct {
 	CoverArt      string  `json:"coverArt,omitempty"`
 	Created       string  `json:"created,omitempty"`
 	Starred       string  `json:"starred,omitempty"`
-	Duration      float64 `json:"duration"`
+	Duration      int64   `json:"duration"`
 	PlayCount     int64   `json:"playCount,omitempty"`
 	Genre         string  `json:"genre,omitempty"`
 	IsBook        bool    `json:"isBook"`
@@ -794,7 +945,7 @@ type bookJSON struct {
 func (h *Handler) getBooks(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	folder := r.URL.Query().Get("musicFolderId")
@@ -806,7 +957,7 @@ func (h *Handler) getBooks(w http.ResponseWriter, r *http.Request) {
 	}
 	list, _, err := model.ListCollections(h.db, cq)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	var books []bookJSON
@@ -816,30 +967,30 @@ func (h *Handler) getBooks(w http.ResponseWriter, r *http.Request) {
 		}
 		books = append(books, h.bookJSON(c))
 	}
-	h.ok(w, map[string]any{"books": map[string]any{"book": books}})
+	h.ok(w, r, map[string]any{"books": map[string]any{"book": books}})
 }
 
 func (h *Handler) getBook(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	c, _ := model.GetCollection(h.db, id)
 	if c == nil {
-		h.fail(w, 70, "书不存在")
+		h.fail(w, r, 70, "书不存在")
 		return
 	}
 	if !h.canAccess(u, c.LibraryID) {
-		h.fail(w, 51, "无权访问")
+		h.fail(w, r, 51, "无权访问")
 		return
 	}
-	h.ok(w, map[string]any{"book": h.bookJSON(c)})
+	h.ok(w, r, map[string]any{"book": h.bookJSON(c)})
 }
 
 func (h *Handler) bookJSON(c *model.Collection) bookJSON {
@@ -852,7 +1003,7 @@ func (h *Handler) bookJSON(c *model.Collection) bookJSON {
 	return bookJSON{
 		ID: encID("al", c.ID), Title: c.Title, Author: strings.Join(c.Authors, ", "),
 		Narrator: strings.Join(c.Narrators, ", "), Series: c.Series, SeriesPos: c.SeriesPosition,
-		CoverArt: coverID(c.ArtworkItemID), Duration: c.DurationTotal, Genre: firstOf(c.Genres),
+		CoverArt: coverID(c.ArtworkItemID), Duration: int64(c.DurationTotal), Genre: firstOf(c.Genres),
 		IsBook: true, NumChapters: nch, ChapterSource: c.ChapterSource, Synopsis: c.Synopsis,
 		AsinIsbn: c.AsinIsbn, ContentType: model.ContentTypeAudiobook, Starred: starred,
 	}
@@ -871,12 +1022,12 @@ type chapterJSON struct {
 func (h *Handler) getChapters(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	kind, id, err := decID(r.URL.Query().Get("id"))
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	// 允许按曲目 id 查其所属书的章节（客户端常见用法）
@@ -890,16 +1041,16 @@ func (h *Handler) getChapters(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := model.GetCollection(h.db, collectionID)
 	if c == nil || c.ContentType != model.ContentTypeAudiobook {
-		h.fail(w, 70, "书不存在")
+		h.fail(w, r, 70, "书不存在")
 		return
 	}
 	if !h.canAccess(u, c.LibraryID) {
-		h.fail(w, 51, "无权访问")
+		h.fail(w, r, 51, "无权访问")
 		return
 	}
 	chs, err := model.ListChapters(h.db, c.ID)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	var out []chapterJSON
@@ -909,9 +1060,9 @@ func (h *Handler) getChapters(w http.ResponseWriter, r *http.Request) {
 			Source: x.Source, ItemID: x.MediaItemID, SongID: encID("song", x.MediaItemID),
 		})
 	}
-	h.ok(w, map[string]any{"chapters": map[string]any{
+	h.ok(w, r, map[string]any{"chapters": map[string]any{
 		"id": encID("al", c.ID), "title": c.Title,
-		"chapterCount": len(out), "duration": c.DurationTotal, "chapter": out,
+		"chapterCount": len(out), "duration": int64(c.DurationTotal), "chapter": out,
 	}})
 }
 
@@ -920,14 +1071,14 @@ func (h *Handler) getChapters(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createBookmark(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_ = r.ParseForm()
 	idStr := firstNonEmpty(r.FormValue("id"), r.URL.Query().Get("id"))
 	kind, entityID, err := decID(idStr)
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	var collectionID, mediaItemID int64
@@ -941,7 +1092,7 @@ func (h *Handler) createBookmark(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if collectionID == 0 {
-		h.fail(w, 70, "找不到所属书")
+		h.fail(w, r, 70, "找不到所属书")
 		return
 	}
 	pos := atofOr(firstNonEmpty(r.FormValue("position"), r.URL.Query().Get("position")), 0)
@@ -949,10 +1100,10 @@ func (h *Handler) createBookmark(w http.ResponseWriter, r *http.Request) {
 	bid, err := model.CreateBookmark(h.db, &model.Bookmark{
 		User: u.ID, CollectionID: collectionID, MediaItemID: mediaItemID, PositionSec: pos, Comment: comment})
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
-	h.ok(w, map[string]any{"bookmark": map[string]any{
+	h.ok(w, r, map[string]any{"bookmark": map[string]any{
 		"id": strconv.FormatInt(bid, 10), "position": pos, "comment": comment,
 		"username": u.Username, "created": time.Now().UTC().Format(time.RFC3339),
 	}})
@@ -961,7 +1112,7 @@ func (h *Handler) createBookmark(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getBookmarks(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	var cid int64
@@ -972,7 +1123,7 @@ func (h *Handler) getBookmarks(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := model.ListBookmarks(h.db, u.ID, cid)
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	var out []map[string]any
@@ -984,31 +1135,31 @@ func (h *Handler) getBookmarks(w http.ResponseWriter, r *http.Request) {
 			"bookId":  encID("al", b.CollectionID), "chapterIndex": b.ChapterIndex,
 		})
 	}
-	h.ok(w, map[string]any{"bookmarks": map[string]any{"bookmark": out}})
+	h.ok(w, r, map[string]any{"bookmarks": map[string]any{"bookmark": out}})
 }
 
 func (h *Handler) deleteBookmark(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 	if err != nil {
-		h.fail(w, 10, "id 无效")
+		h.fail(w, r, 10, "id 无效")
 		return
 	}
 	if err := model.DeleteBookmark(h.db, u.ID, id); err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
-	h.ok(w, nil)
+	h.ok(w, r, nil)
 }
 
 func (h *Handler) nowPlaying(w http.ResponseWriter, r *http.Request) {
 	u, code, msg := h.authed(r)
 	if code != 0 {
-		h.fail(w, code, msg)
+		h.fail(w, r, code, msg)
 		return
 	}
 	_ = u
@@ -1017,7 +1168,7 @@ func (h *Handler) nowPlaying(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(`SELECT u.username, s.device FROM sessions s JOIN users u ON u.id=s.user_id
 		WHERE s.expires_at > ? ORDER BY s.created_at DESC LIMIT 20`, time.Now().Unix())
 	if err != nil {
-		h.fail(w, 0, err.Error())
+		h.fail(w, r, 0, err.Error())
 		return
 	}
 	defer rows.Close()
@@ -1028,7 +1179,7 @@ func (h *Handler) nowPlaying(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, map[string]any{"username": name, "deviceName": device})
 		}
 	}
-	h.ok(w, map[string]any{"nowPlaying": map[string]any{"value": entries}})
+	h.ok(w, r, map[string]any{"nowPlaying": map[string]any{"value": entries}})
 }
 
 // ---------- 内部 ----------
@@ -1053,7 +1204,9 @@ func (h *Handler) collectionSongs(c *model.Collection) []songJSON {
 	items, _ := model.ListItems(h.db, c.ID)
 	out := make([]songJSON, 0, len(items))
 	for _, m := range items {
-		out = append(out, h.songJSON(m))
+		sj := h.songJSON(m)
+		sj.Album = c.Title
+		out = append(out, sj)
 	}
 	return out
 }
@@ -1069,10 +1222,25 @@ func (h *Handler) songJSON(m *model.MediaItem) songJSON {
 		Artist: m.ArtistDisplay, Album: "", AlbumID: encID("al", m.CollectionID),
 		ArtistID: encID("ar", hashString(m.ArtistDisplay)),
 		Track:    m.TrackNumber, Disc: m.DiscNumber, Year: m.Year, Genre: firstOf(m.Genres),
-		Duration: m.DurationSec, BitRate: m.BitrateKbps, Size: m.SizeBytes,
+		Duration: int64(m.DurationSec), BitRate: m.BitrateKbps, Size: m.SizeBytes,
 		Suffix: suffix, ContentType: typeTag(m.ContentType), Path: m.Path,
 		MediaItemID: m.ID,
 	}
+}
+
+// songJSONWithAlbum 在 songJSON 基础上补齐 album 名称（客户端常依赖此字段归类/显示曲目）。
+func (h *Handler) songJSONWithAlbum(m *model.MediaItem) songJSON {
+	sj := h.songJSON(m)
+	if c, _ := model.GetCollection(h.db, m.CollectionID); c != nil {
+		sj.Album = c.Title
+	}
+	return sj
+}
+
+// isMusicItem 判断媒体项是否为音乐（而非有声书/播客）。
+// Subsonic 的 song/search/starred 语义只应返回音乐；有声书走 books 族端点。
+func isMusicItem(m *model.MediaItem) bool {
+	return m != nil && m.ContentType == model.ContentTypeMusic
 }
 
 func typeTag(contentType string) string {
@@ -1200,4 +1368,19 @@ func clientIP(r *http.Request) string {
 		return strings.TrimSpace(fwd)
 	}
 	return r.RemoteAddr
+}
+
+
+// isRealArtistName 过滤空名与客户端伪艺术家（_broadcast_ 等）。
+// 这些名字在客户端会渲染成"未知"，属于噪音。
+func isRealArtistName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	lower := strings.ToLower(name)
+	if strings.HasPrefix(lower, "_broadcast_") || lower == "various artists" || lower == "unknown" {
+		return false
+	}
+	return true
 }

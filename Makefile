@@ -1,10 +1,10 @@
 # Sonrai · 开发/构建入口
 GO       ?= go
 NPM      ?= npm
-VERSION  ?= 0.2.0
+VERSION  ?= 0.3.0
 LDFLAGS  := -s -w -X main.Version=$(VERSION)
 
-.PHONY: all web server build run dev dev-fresh stop dev-web docker docker-run multiarch clean check-contrast
+.PHONY: all web server build run dev dev-fresh stop dev-web docker docker-run multiarch clean check-contrast test smoke
 
 all: check-contrast build
 
@@ -47,6 +47,12 @@ multiarch:                ## 三架构镜像（DEP-01，需 buildx）
 
 check-contrast:          ## VIS-02③：主题 WCAG AA 对比度门禁
 	node scripts/check-contrast.mjs
+
+test:                    ## 全部 Go 单元/冒烟回归（含 Subsonic 端点冒烟）
+	cd apps/server && go test ./...
+
+smoke:                   ## 仅 Subsonic 冒烟回归
+	cd apps/server && go test ./internal/subsonic/ -run TestSmokeSubsonic -v
 
 clean:
 	rm -rf bin apps/web/dist apps/server/web/dist

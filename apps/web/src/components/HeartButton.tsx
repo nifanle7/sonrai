@@ -27,7 +27,7 @@ export default function HeartButton({ itemId, size = 20, compact }: { itemId: nu
     showOSD(next ? '已加入喜欢' : '已取消喜欢')
   }
   return (
-    <button className={`heart-btn ${fav ? 'on' : ''} ${compact ? 'compact' : ''}`} onClick={toggle}
+    <button className={`heart-btn ${fav ? 'is-active' : ''} ${compact ? 'compact' : ''}`} onClick={toggle}
       aria-pressed={fav} aria-label={fav ? '取消收藏' : '收藏'} title={fav ? '取消收藏' : '收藏（L）'}>
       <Icon name="heart" size={size} filled={fav} />
     </button>

@@ -35,7 +35,7 @@ export default function AZIndex({ count, onPick }: { count: Record<string, numbe
     <div className="az-index" ref={ref} role="listbox" aria-label="字母索引">
       {LETTERS.map((l) => (
         <button key={l} role="option" aria-selected={active === l} aria-label={l === '#' ? '其他' : l}
-          className={active === l ? 'on' : ''} disabled={!count[l]}
+          className={active === l ? 'is-active' : ''} disabled={!count[l]}
           onClick={() => { setActive(l); onPick(l) }}>{l}</button>
       ))}
     </div>

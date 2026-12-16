@@ -8,6 +8,8 @@ export type IconName =
   | 'chevron' | 'style' | 'theater' | 'close' | 'share' | 'download' | 'sparkle' | 'link' | 'plus' | 'check'
   | 'note' | 'disc' | 'clock' | 'moon' | 'warning' | 'random' | 'grid' | 'list' | 'vinyl' | 'shuffle'
   | 'lyrics' | 'queue' | 'album' | 'chapter' | 'more' | 'arrow' | 'sort' | 'edit' | 'trash' | 'folder' | 'repeat' | 'headphones' | 'up' | 'down' | 'star'
+  | 'expand' | 'exit' | 'restart'
+  | 'layout-classic' | 'layout-immersive' | 'layout-minimal' | 'layout-split' | 'vinyl-disc'
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName
@@ -78,6 +80,14 @@ const PATHS: Record<IconName, (filled: boolean) => React.ReactNode> = {
   up: () => <path d="m6 15 6-6 6 6" />,
   down: () => <path d="m6 9 6 6 6-6" />,
   star: (f) => <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" fill={f ? 'currentColor' : 'none'} strokeLinejoin="round" />,
+  expand: () => <><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /><path d="m4 4 6 6m10-6-6 6M4 20l6-6m10 6-6-6" /></>,
+  exit: () => <><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" /><path d="M18 8l4 4-4 4M22 12H10" /></>,
+  restart: () => <><path d="M4 11a8 8 0 1 1 3 6.2" /><path d="M4 4v5h5" /><path d="M12 8v4l3 2" /></>,
+  'layout-classic': () => <><rect x="3" y="4" width="8" height="16" rx="1.5" /><path d="M14 7h7M14 11h7M14 15h5" /></>,
+  'layout-immersive': () => <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /></>,
+  'layout-minimal': () => <><path d="M5 7h14M5 12h14M5 17h9" /></>,
+  'layout-split': () => <><rect x="3" y="4" width="8" height="16" rx="1.5" /><rect x="13" y="4" width="8" height="16" rx="1.5" /></>,
+  'vinyl-disc': () => <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><path d="M12 3a9 9 0 0 1 9 9" /></>,
 }
 
 export default function Icon({ name, size = 20, filled = false, ...rest }: IconProps) {

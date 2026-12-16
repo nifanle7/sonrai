@@ -11,7 +11,7 @@
 
 ## 这是什么软件
 
-Sonrai 把 NAS 或任何一台常开的电脑上的**音乐**和**有声书**，变成一套私人流媒体的开源免费软件。电脑、手机、平板、车机 —— 任何浏览器打开就用。它是「跑在你自己硬件上的 Apple Music + Audible」。
+Sonrai 把 NAS 或任何一台常开的电脑上的**音乐**和**有声书**，变成一套私人流媒体的开源免费软件。电脑、手机、平板、车机 —— 任何浏览器打开就用。它是「跑在你自己硬件上的 Apple Music + Audible」，**重点针对新能源车机浏览器进行优化**。
 
 **几个关键特征：**
 
@@ -48,7 +48,7 @@ Sonrai 把 NAS 或任何一台常开的电脑上的**音乐**和**有声书**，
 
 ### 🔌 生态与 API
 
-- **Subsonic / OpenSubsonic**：支持开放协议。第三方客户端 Symfonium / DSub / musicCP / Audiobook Shell 用 `用户名 + 密码` 或个人 API Key 直连 `http://<NAS>:4535`。
+- **Subsonic / OpenSubsonic**：支持开放协议。第三方客户端音流 / Symfonium / DSub / musicCP / Audiobook Shell 用 `用户名 + 密码` 或个人 API Key 直连 `http://<NAS>:4535`。
 
 ## 快速开始
 
@@ -182,7 +182,7 @@ docker run -d --name sonrai --restart unless-stopped \
 ## 日常使用
 
 - **跨设备听书**：进度存服务端，手机 / 电脑 / 车机随时续听。
-- **第三方客户端**：Symfonium / DSub / musicCP / Audiobook Shell 填 `http://<NAS>:4535` + 账号密码或 API Key（不支持 token+salt 登录）。
+- **第三方客户端**：音流 / Symfonium / DSub / musicCP / Audiobook Shell 填 `http://<NAS>:4535` + 账号密码或 API Key（支持 token+salt 登录）。
 - **分享**：歌单 / 专辑 / 书可生成带密码和有效期的链接；书默认只试听第一章。
 
 常用命令：
@@ -243,7 +243,19 @@ make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
 不能，这是刻意的安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
 
 **Q：第三方客户端登录为什么失败？**
-Sonrai 不支持 Subsonic 的 `token+salt`（md5）登录（服务端不存明文口令）。请在客户端改用明文密码或设置页生成的 API Key。
+Sonrai 支持 Subsonic 的 `token+salt`（md5(password+salt)）登录，音流等标准客户端可直接用账号密码连接。
+
+实现说明：主口令仍以 argon2id 单向散列保存；token+salt 校验使用单独保存的一份 AES-GCM 加密口令副本（密钥取自 `SONRAI_SUBSONIC_SECRET`，未设置时由数据目录派生）。新用户/改密自动写入该副本；老库升级后，若某账号没有该副本，可在启动时用环境变量补写一次：
+
+```bash
+SONRAI_SUBSONIC_USER=admin SONRAI_SUBSONIC_PASSWORD='你的密码' ./bin/sonrai serve
+```
+
+启动日志出现 `已补写 Subsonic token 凭据` 后即可移除这两个环境变量。也可在设置页创建 API Key 直接作为密码填入客户端。
+
+**音流（Musiver）兼容性**：默认不发送 `f=json` 且按 XML/XSD 解析，sonrai 的 Subsonic 层已按规范支持：缺省返回 XML（属性式 `<subsonic-response status="ok">`）、`getAlbum` 的 song 嵌套在 album 内、`duration` 为整数秒、`getOpenSubsonicExtensions` 免认证、歌词用 `getLyricsBySongId`（`lyricsList/structuredLyrics` 结构）与经典 `getLyrics`、stream 支持 `timeOffset`（transcodeOffset 扩展）及 `estimateContentLength` 预估长度。歌单、流派（`getGenres`/`getSongsByGenre`/`getTopSongs`）、收藏评分（`star`/`unstar`/`setRating`）端点均已实现。
+
+**回归验证**：`make smoke` 跑 Subsonic 全端点冒烟（临时库+真实路由）；`make test` 跑全部 Go 测试。
 
 **Q：换设备/重装后进度会丢吗？**
 不会。进度与书签存在 `DATA_DIR` 的数据库中，拷贝整个 `DATA_DIR` 即等价备份。也可以用 `sonrai progress export/import` 按用户迁移。
@@ -260,4 +272,4 @@ AGPL-3.0。商标与品牌策略另行声明。
 
 ## 联系方式
 
-如有问题或建议，欢迎提 issue、pull request 或者邮件联系 sonrai@uncoverman.com。
+如有问题、建议或需要安装服务，欢迎提 issue、pull request 或者邮件联系 sonrai@uncoverman.com。

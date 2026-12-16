@@ -4,9 +4,12 @@ import { SharesPanel } from '../components/ShareDialog'
 import EnrichPanel from '../components/EnrichPanel'
 import { syncUserPrefs, syncSilencePrefs, applyReplayGain, syncCrossfade } from '../player'
 import Icon from '../components/Icon'
+import Select from '../components/Select'
 import { lyricsPrefs } from '../lyricsPrefs'
 import { navPrefs, NAV_ITEMS, NAV_GROUP_LABELS, type NavGroup } from '../navPrefs'
 import { showOSD } from '../layouts/Shell'
+import { applyTheme } from '../theme'
+import { confirmAction, toast } from '../components/feedback'
 
 // VIS-02：6 套内置主题（每套都渲染真实微缩界面预览）
 const THEMES = [
@@ -29,11 +32,14 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
   const [np, setNp] = useState<{ username: string; device: string }[]>([])
   const [editingLib, setEditingLib] = useState<Library | null>(null)
   const [tab, setTab] = useState<'common' | 'music' | 'book'>('common')
+  const [version, setVersion] = useState('')
 
   useEffect(() => {
     if (user.isAdmin) void api.libraries().then((l) => setLibs(l || [])).catch(() => {})
-    void fetch('/health').then((r) => r.json()).then((h) =>
-      setStatus([`服务 ${h.status} · DB ${h.db ? 'ok' : '×'} · FFmpeg ${h.ffmpeg ? 'ok' : '×'} · 空闲 ${Math.round(h.uptimeSeconds / 60)} 分钟`])).catch(() => {})
+    void fetch('/health').then((r) => r.json()).then((h) => {
+      setStatus([`服务 ${h.status} · DB ${h.db ? 'ok' : '×'} · FFmpeg ${h.ffmpeg ? 'ok' : '×'} · 空闲 ${Math.round(h.uptimeSeconds / 60)} 分钟`])
+      if (h.version) setVersion(h.version)
+    }).catch(() => {})
     void fetch('/api/v1/me/nowplaying', { credentials: 'same-origin' }).then((r) => r.json()).then((v) => setNp(Array.isArray(v) ? v : [])).catch(() => {})
   }, [user])
 
@@ -42,7 +48,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
       <div className="page-head"><h2>设置</h2></div>
       <div className="home-tabs" role="tablist" aria-label="设置分区">
         {([['common', '通用', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book']] as const).map(([k, label, icon]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'on' : ''}`}
+          <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'is-active' : ''}`}
             onClick={() => setTab(k)}><Icon name={icon} size={15} /> {label}</button>
         ))}
       </div>
@@ -52,9 +58,9 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
         <h3>主题（切换即时生效）</h3>
         <div className="theme-grid">
           {THEMES.map((t) => (
-            <button key={t.id} className={`theme-card ${user.theme === t.id ? 'sel' : ''}`} onClick={async () => {
-              // 立即应用（不等网络），再持久化
-              document.documentElement.dataset.theme = t.id
+            <button key={t.id} className={`theme-card ${user.theme === t.id ? 'is-active' : ''}`} onClick={async () => {
+              // 立即应用（不等网络），同步 theme-color / color-scheme，再持久化
+              applyTheme(t.id)
               try {
                 const updated = await api.patchMe({ theme: t.id })
                 onUser({ ...updated, theme: t.id })
@@ -88,7 +94,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
                 // "设置"不允许隐藏，避免用户把自己锁在外面
                 const locked = id === 'settings'
                 return (
-                  <button key={id} className={`nav-config-chip ${visible ? 'on' : ''}`}
+                  <button key={id} className={`nav-config-chip ${visible ? 'is-active' : ''}`}
                     disabled={locked} aria-pressed={visible}
                     onClick={() => navPrefs.toggle(id)}>
                     <Icon name={visible ? 'check' : 'plus'} size={13} /> {n.label}
@@ -109,10 +115,9 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
               onBlur={async (e) => onUser(await api.patchMe({ max_bitrate: Number(e.target.value) }))} />
           </label>
           <label>切歌交叉淡入淡出（秒，仅音乐；0=关闭）
-            <select className="inp" defaultValue={String(Number(localStorage.getItem('sonrai:crossfade') || 0))}
-              onChange={(e) => { const sec = Number(e.target.value); localStorage.setItem('sonrai:crossfade', String(sec)); syncCrossfade(sec) }}>
-              {[0, 1, 2, 3, 5, 8, 12].map((v) => <option key={v} value={v}>{v === 0 ? '关闭' : `${v} 秒`}</option>)}
-            </select>
+            <Select defaultValue={String(Number(localStorage.getItem('sonrai:crossfade') || 0))} ariaLabel="切歌交叉淡入淡出"
+              onChange={(v) => { const sec = Number(v); localStorage.setItem('sonrai:crossfade', String(sec)); syncCrossfade(sec) }}
+              options={[0, 1, 2, 3, 5, 8, 12].map((v) => ({ value: String(v), label: v === 0 ? '关闭' : `${v} 秒` }))} />
           </label>
           <div className="setting-switch-row">
             <label htmlFor="autoOpenLyrics">切到有歌词的曲目时自动展开歌词页</label>
@@ -125,12 +130,9 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
               onChange={(e) => lyricsPrefs.setAutoClose(e.target.checked)} />
           </div>
           <label>响度归一化（ReplayGain，PLA-07）
-            <select className="inp" defaultValue={user.replayGainMode || 'off'}
-              onChange={async (e) => { const mode = e.target.value; const u = await api.patchMe({ replaygain_mode: mode }); applyReplayGain(mode as 'off' | 'track' | 'album', u.replayGainPreGain || 0); onUser(u) }}>
-              <option value="off">关闭（bit-perfect 直通）</option>
-              <option value="track">曲目增益</option>
-              <option value="album">专辑增益</option>
-            </select>
+            <Select value={user.replayGainMode || 'off'} ariaLabel="响度归一化"
+              onChange={async (mode) => { const u = await api.patchMe({ replaygain_mode: mode }); applyReplayGain(mode as 'off' | 'track' | 'album', u.replayGainPreGain || 0); onUser(u) }}
+              options={[{ value: 'off', label: '关闭（bit-perfect 直通）' }, { value: 'track', label: '曲目增益' }, { value: 'album', label: '专辑增益' }]} />
           </label>
           <label>前置增益（dB，可负）
             <input className="inp" type="number" step="0.5" min="-12" max="12" defaultValue={user.replayGainPreGain || 0}
@@ -148,21 +150,19 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
               onChange={async (e) => { const u = await api.patchMe({ book_default_rate: Number(e.target.value) }); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); onUser(u) }} />
           </label>
           <label>书快进/快退步长（秒）
-            <select className="inp" defaultValue={user.bookSkipFwd} onChange={async (e) => { const v = Number(e.target.value); onUser(await api.patchMe({ book_skip_fwd: v, book_skip_back: v })) }}>
-              {[15, 30, 45, 60].map((sec) => <option key={sec} value={sec}>±{sec}s</option>)}
-            </select>
+            <Select value={String(user.bookSkipFwd)} ariaLabel="书快进/快退步长"
+              onChange={async (v) => { const n = Number(v); onUser(await api.patchMe({ book_skip_fwd: n, book_skip_back: n })) }}
+              options={[15, 30, 45, 60].map((sec) => ({ value: String(sec), label: `±${sec}s` }))} />
           </label>
           <label>跳过空白（听书，秒；0=关闭）
-            <select className="inp" defaultValue={String(user.silenceSkipSec ?? 0)}
-              onChange={async (e) => { const sec = Number(e.target.value); const u = await api.patchMe({ silence_skip_sec: sec }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}>
-              {[0, 1, 2, 3, 5, 8].map((v) => <option key={v} value={v}>{v === 0 ? '关闭' : `≥${v} 秒`}</option>)}
-            </select>
+            <Select value={String(user.silenceSkipSec ?? 0)} ariaLabel="跳过空白"
+              onChange={async (v) => { const sec = Number(v); const u = await api.patchMe({ silence_skip_sec: sec }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}
+              options={[0, 1, 2, 3, 5, 8].map((v) => ({ value: String(v), label: v === 0 ? '关闭' : `≥${v} 秒` }))} />
           </label>
           <label>空白判定阈值（dBFS，越小越严格）
-            <select className="inp" defaultValue={String(user.silenceSkipDb ?? -50)}
-              onChange={async (e) => { const db = Number(e.target.value); const u = await api.patchMe({ silence_skip_db: db }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}>
-              {[-40, -50, -60].map((v) => <option key={v} value={v}>{v} dB</option>)}
-            </select>
+            <Select value={String(user.silenceSkipDb ?? -50)} ariaLabel="空白判定阈值"
+              onChange={async (v) => { const db = Number(v); const u = await api.patchMe({ silence_skip_db: db }); syncSilencePrefs({ silenceSkipSec: u.silenceSkipSec, silenceSkipDb: u.silenceSkipDb }); onUser(u) }}
+              options={[-40, -50, -60].map((v) => ({ value: String(v), label: `${v} dB` }))} />
           </label>
         </div>
       </section>}
@@ -180,8 +180,10 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
                   <button className="btn ghost" onClick={() => void api.scanLibrary(l.id, 'full')}>重新扫描</button>{' '}
                   <button className="btn ghost" onClick={() => setEditingLib(l)} aria-label="编辑曲库">编辑</button>{' '}
                   <button className="btn ghost" style={{ color: 'var(--danger)' }} onClick={() => {
-                    if (!confirm(`删除曲库「${l.name}」？\n该库内的所有专辑/书、章节映射和听书进度都会被删除，不可恢复。`)) return
-                    void api.deleteLibrary(l.id).then(() => void api.libraries().then(setLibs)).catch((e) => alert((e as Error).message))
+                    void confirmAction({ title: '删除曲库', message: `删除曲库「${l.name}」？\n该库内的所有专辑/书、章节映射和听书进度都会被删除，不可恢复。`, confirmText: '删除', danger: true })
+                      .then((ok) => { if (!ok) return
+                        void api.deleteLibrary(l.id).then(() => void api.libraries().then(setLibs)).catch((e) => toast((e as Error).message, 'error'))
+                      })
                   }} aria-label="删除曲库">删除</button>
                 </td>
               </tr>
@@ -214,6 +216,29 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
         <h3>API 密钥（USR-02）</h3>
         <ApiKeysPanel />
       </section>}
+
+      {tab === 'common' && (
+        <section className="shelf about-shelf">
+          <h3>关于 Sonrai</h3>
+          <div className="about-card">
+            <div className="about-head">
+              <img className="about-logo" src="/icon.svg" alt="Sonrai" width={48} height={48} />
+              <div>
+                <div className="about-name">Sonrai</div>
+                <div className="about-desc">自托管音乐 + 有声书服务器与流媒体服务</div>
+              </div>
+            </div>
+            <dl className="about-list">
+              <div><dt>版本</dt><dd>{version ? `v${version}` : '—'}</dd></div>
+              <div><dt>作者</dt><dd>夜航船夫</dd></div>
+              <div><dt>联系方式</dt><dd><a href="mailto:sonrai@uncoverman.com">sonrai@uncoverman.com</a></dd></div>
+              <div><dt>GitHub</dt><dd><a href="https://github.com/nifanle7/sonrai" target="_blank" rel="noopener noreferrer">github.com/nifanle7/sonrai</a></dd></div>
+              <div><dt>许可</dt><dd>AGPL-3.0</dd></div>
+            </dl>
+            <p className="page-sub about-note">零云依赖、单容器、单数据卷，默认只读你的媒体文件。</p>
+          </div>
+        </section>
+      )}
     </div>
   )
 }
@@ -245,9 +270,8 @@ function LibraryEditor({ library, onDone, onCancel }: { library: Library | null;
     <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
       <input className="inp" placeholder="容器内路径，如 /music" value={path} onChange={(e) => setPath(e.target.value)} style={{ flex: 2, minWidth: 180 }} />
       <input className="inp" placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, minWidth: 120 }} />
-      <select className="inp" value={ct} onChange={(e) => setCt(e.target.value)}>
-        <option value="music">音乐</option><option value="audiobook">有声书</option>
-      </select>
+      <Select value={ct} onChange={setCt} ariaLabel="内容类型"
+        options={[{ value: 'music', label: '音乐' }, { value: 'audiobook', label: '有声书' }]} style={{ width: 120, flex: 'none' }} />
       <button className="btn primary" disabled={busy} onClick={save}>{busy ? '保存中…' : editing ? '保存修改' : '添加'}</button>
       {editing && <button className="btn ghost" onClick={onCancel}>取消编辑</button>}
       {err && <span style={{ color: 'var(--danger)', alignSelf: 'center' }}>{err}</span>}
@@ -288,7 +312,8 @@ function ApiKeysPanel() {
           <div key={k.id} className="apikey-row">
             <span className="stage-main">{k.name} <small className="page-sub">{k.prefix} · 创建于 {new Date(k.createdAt * 1000).toLocaleDateString()}{k.lastUsedAt ? ` · 最近使用 ${new Date(k.lastUsedAt * 1000).toLocaleDateString()}` : ''}</small></span>
             <button className="btn ghost apikey-revoke" aria-label="撤销密钥" title="撤销该密钥"
-              onClick={() => { if (confirm(`撤销密钥「${k.name}」？使用它的客户端将立即失效。`)) void api.revokeApiKey(k.id).then(load) }}>
+              onClick={() => { void confirmAction({ title: '撤销密钥', message: `撤销密钥「${k.name}」？使用它的客户端将立即失效。`, confirmText: '撤销', danger: true })
+                .then((ok) => { if (ok) void api.revokeApiKey(k.id).then(load) }) }}>
               <Icon name="trash" size={14} /> 撤销
             </button>
           </div>

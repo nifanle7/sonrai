@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, fmtDuration, type MediaItem } from '../api'
 import { usePlayer } from '../player'
 import Icon from '../components/Icon'
+import Artwork from '../components/Artwork'
 import { GridSkeleton } from './Books'
 
 // 我的收藏（BRS-12）：所有加过红心的歌曲，点歌即播（以收藏列表为队列）
@@ -43,8 +44,7 @@ export default function Favorites() {
               <div key={m.id} className="music-list-row" role="button" tabIndex={0}
                 onClick={() => playAt(i)} onKeyDown={(e) => e.key === 'Enter' && playAt(i)}>
                 <span className="music-list-num">{i + 1}</span>
-                <img className="music-list-cover" src={api.artworkURL(m.collectionId, 'small')} alt=""
-                  onError={(e) => ((e.target as HTMLImageElement).style.visibility = 'hidden')} />
+                <Artwork id={m.collectionId} hasArtwork={m.hasArtwork} className="music-list-cover" />
                 <span className="music-list-title">{m.title}<small>{m.artist || ''}</small></span>
                 <span className="music-list-meta">{fmtDuration(m.durationSec)}</span>
               </div>

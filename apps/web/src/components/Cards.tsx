@@ -1,19 +1,11 @@
-import { api, fmtDuration, type Collection } from '../api'
+import { fmtDuration, type Collection } from '../api'
+import Artwork from './Artwork'
 import { usePlayer } from '../player'
 
 export function Cover({ c, className = '', size = 'medium' }: { c: Collection; className?: string; size?: string }) {
-  const [broken, setBroken] = useState(false)
-  const isBook = c.contentType === 'audiobook'
-  if (!c.artworkItemId || broken) {
-    return <div className={`cover ${isBook ? 'book' : ''} ${className}`} aria-hidden
-      style={{ display: 'grid', placeItems: 'center', fontSize: 44, color: 'rgba(255,255,255,0.85)' }}>
-      <Icon name={isBook ? 'book' : 'music'} size={44} />
-    </div>
-  }
-  return <img className={`cover ${isBook ? 'book' : ''} ${className}`} loading="lazy"
-    src={api.artworkURL(c.id, size)} alt="" onError={() => setBroken(true)} />
+  return <Artwork id={c.id} hasArtwork={!!c.artworkItemId} kind={c.contentType === 'audiobook' ? 'book' : 'music'}
+    size={size as 'small' | 'medium' | 'large'} className={`cover ${c.contentType === 'audiobook' ? 'book' : ''} ${className}`} />
 }
-import { useState } from 'react'
 import Icon, { type IconName } from '../components/Icon'
 
 export function Card({ c, onOpen, azKey }: { c: Collection; onOpen?: () => void; azKey?: string }) {

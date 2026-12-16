@@ -3,6 +3,7 @@ import { api, fmtDuration, type Collection, type MediaItem } from '../api'
 import { usePlayer } from '../player'
 import { GridSkeleton } from './Books'
 import Icon from '../components/Icon'
+import Artwork from '../components/Artwork'
 
 // 搜索（BRS-04）：即时联想 + 类型分组 + 高级语法 artist: / author: / narrator: / series:
 export default function Search() {
@@ -80,12 +81,8 @@ export default function Search() {
 }
 
 function Art({ c, className }: { c: Collection; className?: string }) {
-  const [broken, setBroken] = useState(false)
-  if (!c.artworkItemId || broken) {
-    return <div className={`cover ${c.contentType === 'audiobook' ? 'book' : ''} ${className || ''}`} style={{ display: 'grid', placeItems: 'center', fontSize: 40 }}>
-      <Icon name={c.contentType === 'audiobook' ? 'book' : 'music'} size={44} /></div>
-  }
-  return <img className={`cover ${c.contentType === 'audiobook' ? 'book' : ''} ${className || ''}`} src={api.artworkURL(c.id)} alt="" loading="lazy" onError={() => setBroken(true)} />
+  return <Artwork id={c.id} hasArtwork={!!c.artworkItemId} kind={c.contentType === 'audiobook' ? 'book' : 'music'}
+    className={`cover ${c.contentType === 'audiobook' ? 'book' : ''} ${className || ''}`} />
 }
 
 function BookHit({ c }: { c: Collection }) {

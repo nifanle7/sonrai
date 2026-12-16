@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, fmtDuration } from '../api'
 import { chapterAt, usePlayer } from '../player'
 import Icon, { type IconName } from '../components/Icon'
+import Artwork from './Artwork'
 import PlayModes from './PlayModes'
 import HeartButton from './HeartButton'
 import PlaybackError from './PlaybackError'
@@ -91,7 +92,7 @@ export default function PlayerBar() {
           {sleepLeft !== null && <span className="sleep-chip" title="睡眠定时"><Icon name="moon" size={13} /> {fmtDuration(sleepLeft)}</span>}
         </>}
         <VolumeMini />
-        <button className="pbtn" onClick={() => st.openFLS(true)} aria-label="展开全屏播放页" title="展开">⤢</button>
+        <button className="pbtn" onClick={() => st.openFLS(true)} aria-label="展开全屏播放页" title="展开"><Icon name="expand" size={16} /></button>
       </div>
       </div>
     </div>
@@ -99,11 +100,7 @@ export default function PlayerBar() {
 }
 
 function CoverOf({ c }: { c: { id: number; artworkItemId: number } }) {
-  const [broken, setBroken] = useState(false)
-  // 切歌到新专辑时重置 broken，避免上一张裂图状态残留
-  useEffect(() => setBroken(false), [c.id])
-  if (!c.artworkItemId || broken) return <div className="ph" style={{ width: 52, height: 52, borderRadius: 10, background: 'var(--grad-cover)' }} />
-  return <img src={api.artworkURL(c.id, 'small')} alt="" onError={() => setBroken(true)} />
+  return <Artwork id={c.id} hasArtwork={!!c.artworkItemId} className="ph" round={false} />
 }
 
 export function Seek({ pct, chapters, total, onSeek, big }: { pct: number; chapters: { startSec: number; title: string }[]; total: number; onSeek: (sec: number) => void; big?: boolean }) {
@@ -187,7 +184,7 @@ function VolumeMini() {
   const setVolume = usePlayer((s) => s.setVolume)
   return (
     <span className="volume-wrap" style={{ gap: 4 }}>
-      <button className="pbtn" style={{ width: 30, height: 30, fontSize: 14 }} onClick={() => setVolume(v > 0 ? 0 : 1)} aria-label={v > 0 ? '静音' : '取消静音'}><Icon name={v > 0 ? 'volume' : 'mute'} size={16} /></button>
+      <button className="pbtn" onClick={() => setVolume(v > 0 ? 0 : 1)} aria-label={v > 0 ? '静音' : '取消静音'}><Icon name={v > 0 ? 'volume' : 'mute'} size={16} /></button>
       <input type="range" min={0} max={1} step={0.01} value={v} style={{ width: 72 }}
         onChange={(e) => setVolume(Number(e.target.value))} aria-label="音量" />
     </span>

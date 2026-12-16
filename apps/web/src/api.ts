@@ -189,7 +189,7 @@ export interface EnrichResult {
   collectionId: number; title: string; matched: boolean; provider?: string
   confidence?: number; fieldsFilled?: string[]; coverSaved: boolean; error?: string
 }
-export interface HistoryItem { mediaItemId: number; title: string; artist: string; collectionId: number; contentType: ContentType; playedAt: number }
+export interface HistoryItem { mediaItemId: number; title: string; artist: string; collectionId: number; contentType: ContentType; playedAt: number; hasArtwork?: boolean }
 export interface ShareLink { token: string; kind: string; itemId: number; url: string; hasPassword: boolean; expiresAt: number; previewSecs: number; enabled: boolean; accesses: number; lastAccessAt: number; createdAt: number }
 export interface ShareMeta {
   kind: 'playlist' | 'collection'; title: string; artist?: string; contentType?: ContentType; synopsis?: string

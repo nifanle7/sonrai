@@ -3,6 +3,8 @@ import { api, fmtDuration, type Collection, type MediaItem } from '../api'
 import { Card } from '../components/Cards'
 import { TotalRemaining } from './Home'
 import Icon from '../components/Icon'
+import Artwork from '../components/Artwork'
+import Select from '../components/Select'
 import { usePlayer } from '../player'
 import { usePersistentSort, sortParams } from '../hooks'
 import AZList from '../components/AZList'
@@ -69,19 +71,14 @@ export default function Books() {
             <Icon name="user" size={15} /> 按作者
           </button>
           <TotalRemaining books={books} />
-          <select className="btn ghost" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="排序">
-            <option value="title">按书名</option>
-            <option value="addedAt">按加入时间</option>
-            <option value="lastListened">按上次收听</option>
-            <option value="completion">按完成度</option>
-            <option value="remainingSecs">按剩余时长</option>
-            <option value="seriesPosition">按系列序号</option>
-          </select>
+          <Select className="btn ghost" value={sort} onChange={setSort} ariaLabel="排序"
+            options={[{ value: 'title', label: '按书名' }, { value: 'addedAt', label: '按加入时间' }, { value: 'lastListened', label: '按上次收听' },
+              { value: 'completion', label: '按完成度' }, { value: 'remainingSecs', label: '按剩余时长' }, { value: 'seriesPosition', label: '按系列序号' }]} />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
         {([['all', `全部 ${count('all')}`], ['reading', `在听 ${count('reading')}`], ['new', `未开始 ${count('new')}`], ['finished', `已听完 ${count('finished')}`]] as [Seg, string][]).map(([k, label]) => (
-          <button key={k} className={`chip ${seg === k ? 'on' : ''}`} style={seg === k ? { background: 'var(--accent)', color: 'var(--on-accent, #fff)' } : {}} onClick={() => setSeg(k)} aria-pressed={seg === k}>{label}</button>
+          <button key={k} className={`chip ${seg === k ? 'is-active' : ''}`} onClick={() => setSeg(k)} aria-pressed={seg === k}>{label}</button>
         ))}
       </div>
       <AZList titles={shown.map((b) => b.title)}>
@@ -136,15 +133,14 @@ export function Music() {
           <button className="btn ghost" onClick={() => { location.hash = '#/groups/artist' }} title="按歌手浏览专辑">
             <Icon name="user" size={15} /> 按歌手
           </button>
-          <select className="btn ghost" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="排序">
-            <option value="title">按专辑名</option><option value="addedAt">按加入时间</option>
-            <option value="year">按年份</option><option value="rating">按评分</option><option value="playCount">按播放次数</option>
-          </select>
+          <Select className="btn ghost" value={sort} onChange={setSort} ariaLabel="排序"
+            options={[{ value: 'title', label: '按专辑名' }, { value: 'addedAt', label: '按加入时间' }, { value: 'year', label: '按年份' },
+              { value: 'rating', label: '按评分' }, { value: 'playCount', label: '按播放次数' }]} />
           <div className="view-switch" role="group" aria-label="视图">
-            <button className={view === 'grid' ? 'on' : ''} onClick={() => setV('grid')} aria-label="CD 平铺" title="CD 平铺"><Icon name="grid" size={17} /></button>
-            <button className={view === 'list' ? 'on' : ''} onClick={() => setV('list')} aria-label="列表" title="列表"><Icon name="list" size={17} /></button>
-            <button className={view === 'vinyl' ? 'on' : ''} onClick={() => setV('vinyl')} aria-label="竖版黑胶" title="竖版黑胶"><Icon name="vinyl" size={17} /></button>
-            <button className={view === 'songs' ? 'on' : ''} onClick={() => setV('songs')} aria-label="歌曲" title="歌曲"><Icon name="note" size={17} /></button>
+            <button className={view === 'grid' ? 'is-active' : ''} onClick={() => setV('grid')} aria-label="CD 平铺" title="CD 平铺"><Icon name="grid" size={17} /></button>
+            <button className={view === 'list' ? 'is-active' : ''} onClick={() => setV('list')} aria-label="列表" title="列表"><Icon name="list" size={17} /></button>
+            <button className={view === 'vinyl' ? 'is-active' : ''} onClick={() => setV('vinyl')} aria-label="竖版黑胶" title="竖版黑胶"><Icon name="vinyl" size={17} /></button>
+            <button className={view === 'songs' ? 'is-active' : ''} onClick={() => setV('songs')} aria-label="歌曲" title="歌曲"><Icon name="note" size={17} /></button>
           </div>
         </div>
       </div>
@@ -166,7 +162,7 @@ export function Music() {
           {shown.map((a, i) => (
             <div key={a.id} className="music-list-row" role="button" tabIndex={0} data-az={groupLetter(a.title)} onClick={() => void play(a)} onKeyDown={(e) => e.key === 'Enter' && void play(a)}>
               <span className="music-list-num">{i + 1}</span>
-              <img className="music-list-cover" src={api.artworkURL(a.id, 'small')} alt="" />
+              <Artwork id={a.id} hasArtwork={!!a.artworkItemId} className="music-list-cover" />
               <span className="music-list-title">{a.title}<small>{a.albumArtist || a.artists?.[0] || ''}</small></span>
               <span className="music-list-meta">{a.numItems} 首 · {fmtDuration(a.durationSec, true)}</span>
               <button className="play-fab" aria-label="播放" onClick={(e) => { e.stopPropagation(); void play(a) }}><Icon name="play" size={14} filled /></button>
@@ -182,12 +178,12 @@ export function Music() {
                 {/* 唱片本体（黑胶纹路 + 中心标签），悬停时向右滑出 */}
                 <span className="vinyl-record-disc">
                   <span className="vinyl-record-grooves" />
-                  <span className="vinyl-record-label" style={{ backgroundImage: `url(${api.artworkURL(a.id, 'small')})` }} />
+                  <span className="vinyl-record-label"><Artwork id={a.id} hasArtwork={!!a.artworkItemId} className="vinyl-label-img" /></span>
                   <span className="vinyl-record-hole" />
                 </span>
                 {/* 封套（封面图），悬停时向左滑出露出唱片 */}
                 <span className="vinyl-record-sleeve">
-                  <img src={api.artworkURL(a.id, 'medium')} alt="" />
+                  <Artwork id={a.id} hasArtwork={!!a.artworkItemId} size="medium" />
                   <span className="vinyl-record-play"><Icon name="play" size={18} filled /></span>
                 </span>
               </button>
@@ -270,7 +266,7 @@ function SongsView() {
             onClick={() => playQueue(shown, i)}
             onKeyDown={(e) => e.key === 'Enter' && playQueue(shown, i)} title="播放这首歌">
             <span className="music-list-num">{i + 1}</span>
-            <img className="music-list-cover" src={api.artworkURL(m.collectionId, 'small')} alt="" onError={(e) => ((e.target as HTMLImageElement).style.visibility = 'hidden')} />
+            <Artwork id={m.collectionId} hasArtwork={m.hasArtwork} className="music-list-cover" />
             <span className="music-list-title">{m.title}<small>{m.artist || ''}</small></span>
             <span className="music-list-meta">{fmtDuration(m.durationSec)}</span>
           </div>

@@ -12,7 +12,7 @@ export default function PlayModes({ compact }: { compact?: boolean }) {
   const active = shuffle || repeat !== 'off'
   const badge = shuffle ? '?' : repeat === 'one' ? '1' : repeat === 'all' ? '∞' : ''
   return (
-    <button className={`mode-btn single ${active ? 'on' : ''} ${compact ? 'compact' : ''}`}
+    <button className={`mode-btn ${active ? 'is-active' : ''} ${compact ? 'compact' : ''}`}
       onClick={cyclePlayMode} aria-label={`播放模式：${mode}（点击切换）`} title={`播放模式：${mode}（点击切换）`}>
       <Icon name={icon} size={compact ? 16 : 18} filled={repeat === 'one'} />
       <span className="mode-badge">{badge}</span>

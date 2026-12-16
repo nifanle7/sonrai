@@ -68,6 +68,12 @@ func needsEncode(ext, want, target string) bool {
 	}
 }
 
+// NeedsEncode 导出给 Subsonic 层判断是否会走转码路径
+//（estimateContentLength 需要在转码响应上提供预估 Content-Length）。
+func NeedsEncode(ext, want, target string) bool {
+	return needsEncode(ext, want, target)
+}
+
 // ServeItem 串流单个 media_item（曲目或书章节文件）。
 // offset：从文件内该秒开始（0=从头）；tempo：倍速（0 或 1 = 原速）。
 // ServeItem 兼容签名（无预览截断）。

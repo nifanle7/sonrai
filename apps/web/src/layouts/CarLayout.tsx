@@ -3,7 +3,9 @@ import { api, fmtDuration, type Collection } from '../api'
 import { chapterAt, usePlayer } from '../player'
 import { Cover } from '../components/Cards'
 import Icon from '../components/Icon'
+import Artwork from '../components/Artwork'
 import FullscreenToggle from '../components/FullscreenToggle'
+import Search from '../views/Search'
 
 // 车机布局（§7.3）：一眼可读，任意界面一步回到播放。
 // CAR-01 自动识别：宽横屏 + 粗指针 + 无 hover；提供常驻手动开关（切换不清队列/进度）。
@@ -37,22 +39,46 @@ type Pane = 'now' | 'browse'
 export default function CarLayout({ onExit }: { onExit: () => void }) {
   const st = usePlayer()
   const [pane, setPane] = useState<Pane>(() => (st.book || st.currentItem ? 'now' : 'browse'))
+  const [searchOpen, setSearchOpen] = useState(false)
   // 正在播放 → 默认回"现在"（CAR-02 默认首屏即全屏播放）
   useEffect(() => { if (st.book || st.currentItem) setPane('now') }, [st.book?.id, st.currentItem?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 搜索可从 hash 触发（旧行为），也可由浏览页按钮打开
+  useEffect(() => {
+    const onHash = () => { if (location.hash === '#/search') setSearchOpen(true) }
+    addEventListener('hashchange', onHash)
+    if (location.hash === '#/search') setSearchOpen(true)
+    return () => removeEventListener('hashchange', onHash)
+  }, [])
+  useEffect(() => {
+    if (!searchOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSearchOpen(false) }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [searchOpen])
 
   return (
     <div className="car-root">
       <div className="car-topbar">
-        <button className="car-tab" onClick={onExit} aria-label="退出车机模式">⠂⠂</button>
+        <button className="car-tab car-exit" onClick={onExit} aria-label="退出车机模式" title="退出车机模式"><Icon name="exit" size={26} /></button>
         <div className="car-brand"><img className="car-brand-mark" src="/icon.svg" alt="" aria-hidden /> Sonrai</div>
         <nav className="car-tabs" aria-label="车机导航">
-          <button className={`car-tab ${pane === 'now' ? 'on' : ''}`} onClick={() => setPane('now')}>正在播放</button>
-          <button className={`car-tab ${pane === 'browse' ? 'on' : ''}`} onClick={() => setPane('browse')}>找内容</button>
+          <button className={`car-tab ${pane === 'now' ? 'is-active' : ''}`} onClick={() => setPane('now')}>正在播放</button>
+          <button className={`car-tab ${pane === 'browse' ? 'is-active' : ''}`} onClick={() => setPane('browse')}>找内容</button>
         </nav>
         <span className="car-fullscreen"><FullscreenToggle /></span>
       </div>
 
-      {pane === 'now' ? <CarNow /> : <CarBrowse onPlay={() => setPane('now')} />}
+      {pane === 'now' ? <CarNow /> : <CarBrowse onPlay={() => setPane('now')} onSearch={() => setSearchOpen(true)} />}
+
+      {searchOpen && (
+        <div className="car-search-overlay" role="dialog" aria-modal="true" aria-label="搜索">
+          <div className="car-search-top">
+            <span className="car-search-title"><Icon name="search" size={24} /> 搜索</span>
+            <button className="car-chip" onClick={() => { setSearchOpen(false); if (location.hash === '#/search') location.hash = '#/home' }} aria-label="关闭搜索"><Icon name="close" size={20} /> 返回</button>
+          </div>
+          <div className="car-search-body"><Search /></div>
+        </div>
+      )}
     </div>
   )
 }
@@ -70,7 +96,7 @@ function CarNow() {
   }
   return (
     <div className="car-now">
-      <div className="car-cover">{book ? <Cover c={st.book!} size="large" /> : <img src={api.artworkURL(st.currentItem!.collectionId, 'large')} alt="" />}</div>
+      <div className="car-cover">{book ? <Cover c={st.book!} size="large" /> : <Artwork id={st.currentItem!.collectionId} hasArtwork={st.currentItem!.hasArtwork} size="large" />}</div>
       <div className="car-info">
         {book ? (
           <>
@@ -103,9 +129,9 @@ function CarNow() {
       {/* CAR-11：倍速 4 档大按钮 + 回到本章开头 + 快捷定时 */}
       <div className="car-quick">
         {book && ([1, 1.25, 1.5, 2] as const).map((r) => (
-          <button key={r} className={`car-chip ${Math.abs(st.rate - r) < 0.01 ? 'on' : ''}`} onClick={() => void st.setRate(r)}>{r}×</button>
+          <button key={r} className={`car-chip ${Math.abs(st.rate - r) < 0.01 ? 'is-active' : ''}`} onClick={() => void st.setRate(r)}>{r}×</button>
         ))}
-        {book && <button className="car-chip" onClick={() => ch && void st.seek(ch.startSec)}>↥本章开头</button>}
+        {book && <button className="car-chip" onClick={() => ch && void st.seek(ch.startSec)}><Icon name="restart" size={18} /> 本章开头</button>}
         <button className="car-chip" onClick={() => st.setSleep(st.sleepAt !== null ? null : 30 * 60)} aria-pressed={st.sleepAt !== null}>
           {sleepLeft !== null ? <><Icon name="moon" size={14} /> {Math.ceil(sleepLeft / 60)}分</> : '睡眠 30分'}
         </button>
@@ -116,7 +142,7 @@ function CarNow() {
 }
 
 // CAR-03：只保留大目标浏览 —— 收藏 / 歌单（含智能）/ 书架"继续听" / 艺术家横滑；搜索入口标注停车使用
-function CarBrowse({ onPlay }: { onPlay: () => void }) {
+function CarBrowse({ onPlay, onSearch }: { onPlay: () => void; onSearch: () => void }) {
   const [recentBooks, setRecentBooks] = useState<Collection[]>([])
   const [favAlbums, setFavAlbums] = useState<Collection[]>([])
   const play = usePlayer((s) => s.playCollection)
@@ -151,7 +177,7 @@ function CarBrowse({ onPlay }: { onPlay: () => void }) {
     <div className="car-browse" role="region" aria-label="车机浏览">
       <div className="car-browse-head">
         <h1>找内容</h1>
-        <button className="car-search-note" onClick={() => { location.hash = '#/search' }} aria-label="搜索（请在停车时使用）"><Icon name="search" size={16} /> 搜索 <small>（请停车时使用）</small></button>
+        <button className="car-search-note" onClick={onSearch} aria-label="搜索（请在停车时使用）"><Icon name="search" size={16} /> 搜索 <small>（请停车时使用）</small></button>
       </div>
       {shelf('继续听', recentBooks.filter((c) => c.contentType === 'audiobook'))}
       {shelf('收藏', favAlbums)}

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      TEXT NOT NULL UNIQUE,
   name          TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
+  subsonic_secret TEXT NOT NULL DEFAULT '', -- AES-GCM 加密的口令副本，仅供 Subsonic token+salt 校验
   failed_attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NOT NULL DEFAULT 0,
   is_admin      INTEGER NOT NULL DEFAULT 0,

@@ -37,6 +37,15 @@ func runServe(cfg *config.Config, logger *slog.Logger, static fs.FS) int {
 
 	srv := httpapi.New(cfg, database, logger, static)
 	defer srv.Close()
+	// 升级老库：用 SONRAI_SUBSONIC_USER / SONRAI_SUBSONIC_PASSWORD 为既有账号
+	// 补写 Subsonic token+salt 所需的加密口令副本（校验主argon2通过后才写入）。
+	if u, p := os.Getenv("SONRAI_SUBSONIC_USER"), os.Getenv("SONRAI_SUBSONIC_PASSWORD"); u != "" && p != "" {
+		if err := srv.AuthStore().BackfillSubsonicSecret(u, p); err != nil {
+			logger.Warn("补写 Subsonic token 凭据失败", "err", err)
+		} else {
+			logger.Info("已补写 Subsonic token 凭据", "user", u)
+		}
+	}
 	handler := srv.Router()
 	if cfg.BaseURL != "" {
 		mux := http.NewServeMux()

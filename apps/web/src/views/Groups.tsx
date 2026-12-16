@@ -1,3 +1,4 @@
+import Artwork from '../components/Artwork'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Icon from '../components/Icon'
@@ -34,7 +35,7 @@ export default function Groups({ initial }: { initial: GroupBy }) {
       <div className="page-head"><h2>浏览</h2></div>
       <div className="chip-row" style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap' }}>
         {tabs.map((t) => (
-          <button key={t.id} className={`chip ${groupBy === t.id ? 'on' : ''}`}
+          <button key={t.id} className={`chip ${groupBy === t.id ? 'is-active' : ''}`}
             style={groupBy === t.id ? { background: 'var(--accent)', color: 'var(--on-accent, #fff)' } : {}}
             onClick={() => pick(t)} aria-pressed={groupBy === t.id}>
             <Icon name={t.icon} size={15} /> {t.label}
@@ -50,7 +51,7 @@ export default function Groups({ initial }: { initial: GroupBy }) {
             <button key={g.name} className="group-card" title={`查看「${g.name}」的全部${ct === 'music' ? '专辑' : '作品'}`}
               onClick={() => { location.hash = `#/search?q=${encodeURIComponent(g.name)}` }}>
               {g.artworkId
-                ? <img className="group-cover" src={api.artworkURL(g.artworkId, 'small')} alt="" />
+                ? <Artwork id={g.artworkId} className="group-cover" />
                 : <div className="group-cover ph"><Icon name={cur?.icon || 'folder'} size={32} /></div>}
               <span className="group-name">{g.name}</span>
               <span className="page-sub">{g.count} {unit}{g.position ? ` · 第 ${g.position} 册起` : ''}</span>

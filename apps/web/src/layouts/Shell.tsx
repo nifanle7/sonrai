@@ -82,7 +82,7 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
 
   const go = (h: string) => { location.hash = h; setNavOpen(false) }
   const nav = (id: string, hash: string, icon: IconName, label: string) => (
-    <button className={`nav-item ${(view || 'home') === id ? 'active' : ''}`} onClick={() => go(hash)} aria-current={(view || 'home') === id ? 'page' : undefined}>
+    <button className={`nav-item ${(view || 'home') === id ? 'is-active' : ''}`} onClick={() => go(hash)} aria-current={(view || 'home') === id ? 'page' : undefined}>
       <Icon name={icon} size={19} />{label}
     </button>
   )
@@ -112,7 +112,7 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="avatar" aria-hidden><Icon name="user" size={16} /></span>
             <span style={{ flex: 1 }}>{user.name || user.username}</span>
-            <button className="pbtn" style={{ width: 30, height: 30 }} onClick={onLogout} title="登出" aria-label="登出"><Icon name="logout" size={16} /></button>
+            <button className="pbtn" onClick={onLogout} title="登出" aria-label="登出"><Icon name="logout" size={16} /></button>
           </div>
         </footer>
       </nav>
@@ -135,7 +135,7 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
       {/* MOB-01：移动端底部 Tab（首页/音乐/有声书/收藏/搜索），迷你播放条之上 */}
       <nav className="mobile-tabs" aria-label="底部导航">
         {([['home', '#/home', 'home', '首页'], ['music', '#/music', 'music', '音乐'], ['books', '#/books', 'book', '有声书'], ['favorites', '#/favorites', 'heart', '收藏'], ['search', '#/search', 'search', '搜索']] as [string, string, IconName, string][]).map(([id, hash, icon, label]) => (
-          <button key={id} className={`mobile-tab ${(view || 'home') === id ? 'on' : ''}`} onClick={() => go(hash)} aria-current={(view || 'home') === id ? 'page' : undefined}>
+          <button key={id} className={`mobile-tab ${(view || 'home') === id ? 'is-active' : ''}`} onClick={() => go(hash)} aria-current={(view || 'home') === id ? 'page' : undefined}>
             <Icon name={icon} size={20} /><span>{label}</span>
           </button>
         ))}
@@ -146,15 +146,6 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
   )
 }
 
-// 音量/倍速 OSD（FLS-05：浮现 800ms 淡出）
-let osdTimer: number | undefined
-export function showOSD(text: string) {
-  document.getElementById('sonrai-osd')?.remove()
-  const el = document.createElement('div')
-  el.id = 'sonrai-osd'
-  el.className = 'osd'
-  el.textContent = text
-  document.body.appendChild(el)
-  window.clearTimeout(osdTimer)
-  osdTimer = window.setTimeout(() => el.remove(), 850)
-}
+// 兼容旧 import 路径：音量/倍速提示统一走 feedback.ts 的 Toast
+import { showOSD } from '../components/feedback'
+export { showOSD }

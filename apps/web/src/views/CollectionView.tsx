@@ -3,9 +3,11 @@ import { chapterAt, usePlayer } from '../player'
 import { GridSkeleton } from './Books'
 import ShareDialog from '../components/ShareDialog'
 import Rating from '../components/Rating'
+import Artwork from '../components/Artwork'
 import { api, fmtDuration, type Chapter, type Collection, type MediaItem, type Playlist } from '../api'
 import Icon from '../components/Icon'
 import VirtualList from '../components/VirtualList'
+import { toast } from '../components/feedback'
 
 // 详情页：专辑（曲目表 BRS-11）/ 书（简介+章节表+进度 AUD-UI-02/03）
 export default function CollectionView({ id }: { id: number }) {
@@ -101,12 +103,7 @@ export default function CollectionView({ id }: { id: number }) {
 }
 
 function CoverBig({ c }: { c: Collection }) {
-  const [broken, setBroken] = useState(false)
-  if (!c.artworkItemId || broken) {
-    return <div className="ph" style={{ display: 'grid', placeItems: 'center', fontSize: 72, color: '#fff' }}>
-      <Icon name={c.contentType === 'audiobook' ? 'book' : 'music'} size={44} /></div>
-  }
-  return <img src={api.artworkURL(c.id, 'large')} alt={`${c.title} 封面`} onError={() => setBroken(true)} />
+  return <Artwork id={c.id} hasArtwork={!!c.artworkItemId} size="large" kind={c.contentType === 'audiobook' ? 'book' : 'music'} label={`${c.title} 封面`} className="ph" />
 }
 
 function TrackTable({ c }: { c: Collection }) {
@@ -124,11 +121,11 @@ function TrackTable({ c }: { c: Collection }) {
             <td><span className="tt">{m.title}</span>
               <div className="chapter-state">{m.artist}{m.bitrateKbps ? ` · ${m.bitrateKbps} kbps` : ''}{m.codec ? ` · ${m.codec.toUpperCase()}` : ''}</div></td>
             <td className="dur" style={{ width: 70 }}>{fmtDuration(m.durationSec)}</td>
-            <td className="num" style={{ width: 76 }}>
-              <button className="pbtn" style={{ width: 26, height: 26, fontSize: 13 }} title="下一首播放"
-                onClick={(e) => { e.stopPropagation(); addNext([m]) }}>＋</button>
-              <button className="pbtn" style={{ width: 26, height: 26, fontSize: 13 }} title="加入歌单"
-                onClick={(e) => { e.stopPropagation(); setPicker(m) }}><Icon name="plus" size={13} /></button>
+            <td className="num" style={{ width: 100 }}>
+              <button className="pbtn" title="下一首播放" aria-label="下一首播放"
+                onClick={(e) => { e.stopPropagation(); addNext([m]) }}><Icon name="queue" size={16} /></button>
+              <button className="pbtn" title="加入歌单" aria-label="加入歌单"
+                onClick={(e) => { e.stopPropagation(); setPicker(m) }}><Icon name="plus" size={16} /></button>
             </td>
           </tr>
         ))}
@@ -161,7 +158,7 @@ function ChapterTable({ c }: { c: Collection }) {
   const st = usePlayer()
   const [dl, setDl] = useState<{ done: number; total: number } | null>(null)
   const downloadUnheard = async () => {
-    if (!navigator.onLine) { setDl(null); alert('离线听书需在 Wi-Fi 下预先下载（MOB-05）'); return }
+    if (!navigator.onLine) { setDl(null); toast('离线听书需在 Wi-Fi 下预先下载', 'error'); return }
     const prog = c.progress
     const startIdx = prog && !prog.completed ? Math.max(0, prog.chapterIndex) : 0
     const chs = (c.chapters || []).slice(startIdx)

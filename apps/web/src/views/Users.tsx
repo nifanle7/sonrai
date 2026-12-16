@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import Icon from '../components/Icon'
+import Select from '../components/Select'
 import { api, fmtDuration, type Library, type User } from '../api'
+import { confirmAction } from '../components/feedback'
 
 // 用户管理（USR-01/03/08、ABD-15）：成员 CRUD + 库授权 + 内容分级 + 重置听书进度
 export default function Users() {
@@ -17,7 +19,7 @@ export default function Users() {
   useEffect(load, [])
 
   const remove = async (u: User) => {
-    if (!confirm(`删除成员「${u.username}」？其收藏、歌单、听书进度将一并删除，不可恢复。`)) return
+    if (!await confirmAction({ title: '删除成员', message: `删除成员「${u.username}」？其收藏、歌单、听书进度将一并删除，不可恢复。`, confirmText: '删除', danger: true })) return
     setErr('')
     try { await api.deleteUser(u.id); load() } catch (e) { setErr((e as Error).message) }
   }
@@ -110,7 +112,7 @@ function UserEditor({ user, libs, onClose, onSaved }: { user: User | null; libs:
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>可访问曲库（USR-01 / ABD-15）</div>
             <div className="chips">
               {libs.map((l) => (
-                <button key={l.id} className={`chip ${libIDs.includes(l.id) ? 'on' : ''}`}
+                <button key={l.id} className={`chip ${libIDs.includes(l.id) ? 'is-active' : ''}`}
                   style={libIDs.includes(l.id) ? { background: 'var(--accent)', color: 'var(--on-accent, #fff)' } : {}}
                   onClick={() => toggleLib(l.id)} aria-pressed={libIDs.includes(l.id)}>
                   {l.name} <small style={{ opacity: .7 }}>({l.contentType === 'audiobook' ? '书' : '音乐'})</small>
@@ -120,12 +122,8 @@ function UserEditor({ user, libs, onClose, onSaved }: { user: User | null; libs:
             </div>
           </div>
           <label>内容分级上限（ABD-15）
-            <select className="inp" value={rating} onChange={(e) => setRating(e.target.value)}>
-              <option value="">不限</option>
-              <option value="everyone">全年龄</option>
-              <option value="teen">青少年</option>
-              <option value="adult">成人</option>
-            </select>
+            <Select value={rating} onChange={setRating} ariaLabel="内容分级上限"
+              options={[{ value: '', label: '不限' }, { value: 'everyone', label: '全年龄' }, { value: 'teen', label: '青少年' }, { value: 'adult', label: '成人' }]} />
           </label>
         </div>
         {err && <div className="form-err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
@@ -157,7 +155,7 @@ export function Stats() {
       <div className="page-head"><h2>我的统计</h2><span className="page-sub">仅你可见（USR-08）</span></div>
       <div className="home-tabs" role="tablist" aria-label="统计分区">
         {([['all', '全部', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book']] as const).map(([k, label, icon]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'on' : ''}`}
+          <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'is-active' : ''}`}
             onClick={() => setTab(k)}><Icon name={icon} size={15} /> {label}</button>
         ))}
       </div>
@@ -183,7 +181,7 @@ export function Stats() {
       {/* 音乐年度回顾（Wrapped Lite） */}
       {tab !== 'book' && st.musicYear && (st.musicYear.plays > 0 || st.musicYear.tracks > 0) && (
         <section className="shelf music-year">
-          <h3>🎵 {st.musicYear.year} 音乐回顾</h3>
+          <h3><Icon name="music" size={18} /> {st.musicYear.year} 音乐回顾</h3>
           <div className="stat-grid">
             <StatCard label="播放次数" value={`${st.musicYear.plays}`} sub="全年" />
             <StatCard label="听过歌手" value={`${st.musicYear.artists}`} sub="不同艺人" />
@@ -218,7 +216,7 @@ export function Stats() {
       {tab !== 'book' && st.musicDaily && st.musicDaily.length > 0 && (
         <section className="shelf">
           <h3>最近音乐收听趋势</h3>
-          <p className="page-sub">按天统计听歌时长，鼠标悬停可看具体数值</p>
+          <p className="page-sub">按天统计听歌时长，点击柱子或 Tab 聚焦查看数值</p>
           <ChartBars data={st.musicDaily} unit="music" />
         </section>
       )}
@@ -226,7 +224,7 @@ export function Stats() {
       {tab !== 'music' && st.daily && st.daily.length > 0 && (
         <section className="shelf">
           <h3>最近 30 天听书</h3>
-          <p className="page-sub">按天统计听书时长，鼠标悬停可看具体数值</p>
+          <p className="page-sub">按天统计听书时长，点击柱子或 Tab 聚焦查看数值</p>
           <ChartBars data={st.daily} unit="book" />
         </section>
       )}
@@ -244,11 +242,16 @@ export function Stats() {
         )}
       </div>}
 
-      {history && history.length > 0 && (
+      {history && history.length > 0 && (() => {
+        // 按当前分区过滤最近播放：音乐 tab 只显示音乐，有声书 tab 只显示书
+        const filtered = history.filter((h) =>
+          tab === 'all' ? true : tab === 'music' ? h.contentType === 'music' : h.contentType === 'audiobook')
+        if (!filtered.length) return null
+        return (
         <section className="shelf">
-          <h3>最近播放</h3>
+          <h3>最近播放{tab === 'music' ? '（音乐）' : tab === 'book' ? '（有声书）' : ''}</h3>
           <table className="tracks"><tbody>
-            {history.map((h, i) => (
+            {filtered.map((h, i) => (
               <tr key={`${h.mediaItemId}-${i}`} className="row" style={{ cursor: 'pointer' }}
                 onClick={() => { location.hash = `#/collection/${h.collectionId}` }}>
                 <td className="tt">{h.title}</td>
@@ -258,7 +261,8 @@ export function Stats() {
             ))}
           </tbody></table>
         </section>
-      )}
+        )
+      })()}
     </div>
   )
 }
@@ -275,18 +279,27 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub: st
 
 // 带坐标与数值的柱状图（可解读）：底部显示首/中/末日期，顶部标注峰值。
 function ChartBars({ data, unit }: { data: { day: string; seconds: number }[]; unit: 'music' | 'book' }) {
+  const [active, setActive] = useState<number | null>(null)
   if (!data.length) return null
   const max = Math.max(1, ...data.map((d) => d.seconds))
   const peak = data.reduce((a, b) => (b.seconds > a.seconds ? b : a), data[0])
   const label = (d: { day: string }) => d.day.slice(5) // MM-DD
+  const shown = active !== null ? data[active] : null
   return (
     <div className="chart-wrap">
-      <div className="chart-peak">峰值 {peak.day.slice(5)} · {fmtDuration(peak.seconds, true)}</div>
-      <div className={`bar-chart ${unit}`} role="img" aria-label={`按天${unit === 'music' ? '听歌' : '听书'}时长`}>
-        {data.map((d) => (
-          <span key={d.day} className={`bar ${unit === 'music' ? 'music-bar' : ''}`}
+      <div className="chart-peak">
+        {shown
+          ? <>选中 {shown.day} · <b>{fmtDuration(shown.seconds, true)}</b></>
+          : <>峰值 {peak.day.slice(5)} · {fmtDuration(peak.seconds, true)}</>}
+      </div>
+      <div className={`bar-chart ${unit}`} role="group" aria-label={`按天${unit === 'music' ? '听歌' : '听书'}时长，共 ${data.length} 天`}>
+        {data.map((d, i) => (
+          <button key={d.day} type="button" className={`bar ${unit === 'music' ? 'music-bar' : ''} ${i === active ? 'is-active' : ''}`}
             style={{ height: `${Math.max(3, (d.seconds / max) * 100)}%` }}
-            title={`${d.day} · ${fmtDuration(d.seconds, true)}`} />
+            aria-label={`${d.day}，${fmtDuration(d.seconds, true)}`}
+            title={`${d.day} · ${fmtDuration(d.seconds, true)}`}
+            onClick={() => setActive((cur) => cur === i ? null : i)}
+            onFocus={() => setActive(i)} onBlur={() => setActive((cur) => cur === i ? null : cur)} />
         ))}
       </div>
       <div className="chart-axis">
@@ -294,7 +307,7 @@ function ChartBars({ data, unit }: { data: { day: string; seconds: number }[]; u
         <span>{data.length > 2 ? label(data[Math.floor(data.length / 2)]) : ''}</span>
         <span>{label(data[data.length - 1])}</span>
       </div>
-      <div className="chart-unit">单位：时长 · 共 {data.length} 天</div>
+      <div className="chart-unit">单位：时长 · 共 {data.length} 天 · 点击或 Tab 聚焦柱子查看数值</div>
     </div>
   )
 }

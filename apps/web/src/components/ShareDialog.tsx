@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, fmtDuration, type ShareLink } from '../api'
 import Icon from './Icon'
+import Select from './Select'
 
 // 分享对话框（USR-05）：歌单/专辑/书 → 可过期、可密码；书默认仅试听第一章
 export default function ShareDialog({ kind, itemId, title, isBook, onClose }: {
@@ -48,9 +49,8 @@ export default function ShareDialog({ kind, itemId, title, isBook, onClose }: {
               <label style={{ display: 'grid', gap: 6, fontSize: 14, color: 'var(--text-2)' }}>密码（可选）
                 <input className="inp" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="留空=公开" /></label>
               <label style={{ display: 'grid', gap: 6, fontSize: 14, color: 'var(--text-2)' }}>有效期
-                <select className="inp" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                  <option value={0}>不过期</option><option value={1}>1 天</option><option value={7}>7 天</option><option value={30}>30 天</option>
-                </select></label>
+                <Select value={String(days)} onChange={(v) => setDays(Number(v))} ariaLabel="有效期"
+                  options={[{ value: '0', label: '不过期' }, { value: '1', label: '1 天' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }]} /></label>
               {isBook && (
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
                   <input type="checkbox" checked={wholeBook} onChange={(e) => setWholeBook(e.target.checked)} />

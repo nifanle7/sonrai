@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type EnrichResult } from '../api'
 import Icon from './Icon'
+import Select from './Select'
 
 // 元数据刮削面板（LIB-06/10、ABD-14）。
 // 隐私承诺：默认关闭、零外部请求；开启后结果只写服务端库，不写回用户文件。
@@ -71,23 +72,16 @@ export default function EnrichPanel() {
 
       <div className="enrich-opts">
         <label>音乐源
-          <select className="inp" value={st.musicProvider} onChange={(e) => void setProvider('musicProvider', e.target.value)}>
-            <option value="musicbrainz">MusicBrainz + Cover Art Archive</option>
-            <option value="off">关闭</option>
-          </select>
+          <Select value={st.musicProvider} onChange={(v) => void setProvider('musicProvider', v)}
+            options={[{ value: 'musicbrainz', label: 'MusicBrainz + Cover Art Archive' }, { value: 'off', label: '关闭' }]} />
         </label>
         <label>有声书源
-          <select className="inp" value={st.bookProvider} onChange={(e) => void setProvider('bookProvider', e.target.value)}>
-            <option value="openlibrary">OpenLibrary</option>
-            <option value="off">关闭</option>
-          </select>
+          <Select value={st.bookProvider} onChange={(v) => void setProvider('bookProvider', v)}
+            options={[{ value: 'openlibrary', label: 'OpenLibrary' }, { value: 'off', label: '关闭' }]} />
         </label>
         <label>范围
-          <select className="inp" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-            <option value="all">全部</option>
-            <option value="music">仅音乐</option>
-            <option value="audiobook">仅有声书</option>
-          </select>
+          <Select value={scope} onChange={(v) => setScope(v as typeof scope)}
+            options={[{ value: 'all', label: '全部' }, { value: 'music', label: '仅音乐' }, { value: 'audiobook', label: '仅有声书' }]} />
         </label>
         <button className="btn ghost" disabled={busy || !st.enabled} onClick={() => void runBatch()} style={{ alignSelf: 'end' }}>
           {busy ? '刮削中（每秒 ≤1 次请求）…' : '批量刮削缺失项'}

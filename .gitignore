@@ -19,6 +19,15 @@ data-docker/
 # 预构建镜像 tar（发布到 GitHub Release 附件，不放仓库）
 deploy/*.tar
 
+# 单元测试 / 本地调试脚本：仅本地保留，不随源码发布
+*_test.go
+apps/web/dbg-seek.mjs
+apps/web/player-regression.mjs
+apps/web/shot-new.mjs
+apps/web/verify-new.mjs
+fixture/smoke.sh
+scripts/check-contrast.mjs
+
 # 产品需求与设计文档、图标设计草稿：仅本地保留，不随源码发布
 REQUIREMENTS.md
 docs/

@@ -39,7 +39,7 @@ import (
 )
 
 // Version 由构建注入（ldflags）或回退默认。
-var Version = "0.2.0"
+var Version = "0.3.0"
 
 type Server struct {
 	cfg    *config.Config
@@ -70,6 +70,9 @@ type statusSource interface {
 // WithWatcher 注入监听管理器（serve 启动时调用）。
 func (s *Server) WithWatcher(w statusSource) { s.watch = w }
 
+// AuthStore 暴露认证存储，供启动阶段的凭据补齐使用。
+func (s *Server) AuthStore() *auth.Store { return s.auth }
+
 // Close 停止后台任务并刷盘（进度零丢失承诺，§11）。
 func (s *Server) Close() {
 	if s.progressQ != nil {
@@ -80,7 +83,7 @@ func (s *Server) Close() {
 func New(cfg *config.Config, database *sql.DB, log *slog.Logger, static fs.FS) *Server {
 	s := &Server{
 		cfg: cfg, db: database, log: log, static: static,
-		auth:      auth.NewStore(database, log, cfg.Auth.LoginMaxAttempts, cfg.Auth.LoginWindow),
+		auth:      auth.NewStoreWithDataDir(database, log, cfg.Auth.LoginMaxAttempts, cfg.Auth.LoginWindow, cfg.DataDir),
 		scan:      scanner.New(database, cfg, log),
 		stream:    stream.NewEngine(cfg, log),
 		art:       artwork.NewStore(filepath.Join(cfg.DataDir, "artwork"), cfg.FFmpegPath),
@@ -89,7 +92,7 @@ func New(cfg *config.Config, database *sql.DB, log *slog.Logger, static fs.FS) *
 	}
 	s.progressQ = newProgressBatcher(database, log, cfg.Progress.BatchWindow)
 	s.progressQ.Start()
-	s.sub = subsonic.NewHandler(database, log, s.auth, s.stream)
+	s.sub = subsonic.NewHandler(database, log, s.auth, s.stream, s.art)
 	s.hub = events.NewHub(database, log)
 	s.scan.PublishEvent = func(typ string, data map[string]any) {
 		s.hub.Publish(events.Event{Type: typ, Data: data})

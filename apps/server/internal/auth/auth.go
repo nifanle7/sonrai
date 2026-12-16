@@ -54,12 +54,20 @@ type Store struct {
 	tries  int           // 登录失败上限（USR-04）
 	window time.Duration // 退避窗口
 
+	tokenKey tokenKey // Subsonic token+salt 口令副本的加密密钥
+
 	ipMu    sync.Mutex
 	ipFails map[string][]int64 // IP → 时间窗内失败时间戳（USR-04 IP 维度限流）
 }
 
+// NewStoreWithDataDir 使用数据目录派生默认 token 加密密钥构造 Store。
+func NewStoreWithDataDir(db *sql.DB, log *slog.Logger, maxTries int, window time.Duration, dataDir string) *Store {
+	return &Store{db: db, log: log, tries: maxTries, window: window,
+		tokenKey: resolveTokenKey(dataDir), ipFails: map[string][]int64{}}
+}
+
 func NewStore(db *sql.DB, log *slog.Logger, maxTries int, window time.Duration) *Store {
-	return &Store{db: db, log: log, tries: maxTries, window: window, ipFails: map[string][]int64{}}
+	return NewStoreWithDataDir(db, log, maxTries, window, ".")
 }
 
 // argon2id 参数（OWASP 建议基线；容器内存紧张时仍安全）
@@ -130,6 +138,10 @@ func (st *Store) CreateUser(username, password string, isAdmin bool) (*User, err
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	// 保存一份加密口令副本供 Subsonic token+salt 校验；失败不阻断建号，仅记录。
+	if _, err := st.db.Exec(`UPDATE users SET subsonic_secret=? WHERE id=?`, mustEncrypt(st.tokenKey, password), id); err != nil {
+		st.log.Warn("保存 Subsonic token 凭据失败", "user", username, "err", err)
+	}
 	return st.GetUser(id)
 }
 
@@ -497,6 +509,10 @@ func (st *Store) UpdateUser(id int64, fields map[string]any, password string) (*
 		args = append(args, h)
 		// 改密后强制重新登录
 		_, _ = st.db.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
+		// 同步刷新 Subsonic token+salt 凭据副本。
+		if _, err := st.db.Exec(`UPDATE users SET subsonic_secret=? WHERE id=?`, mustEncrypt(st.tokenKey, password), id); err != nil {
+			st.log.Warn("刷新 Subsonic token 凭据失败", "user", id, "err", err)
+		}
 	}
 	if len(cols) > 0 {
 		args = append(args, id)

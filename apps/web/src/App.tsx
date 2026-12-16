@@ -6,6 +6,7 @@ import Shell from './layouts/Shell'
 import { useCarMode } from './layouts/CarLayout'
 import { ShareLanding } from './components/ShareDialog'
 import Icon from './components/Icon'
+import { applyTheme, DEFAULT_THEME } from './theme'
 
 // 极简 hash 路由（M0 不引入 router 依赖）：#/books #/music #/search #/collection/:id #/settings
 export function useHashRoute() {
@@ -46,10 +47,9 @@ export default function App() {
 
   useEffect(() => { if (phase === 'app') void init() }, [phase, init])
 
-  // 主题（VIS-02）：用户偏好 + 系统深浅
+  // 主题（VIS-02）：用户偏好（默认网易云），同步 theme-color / color-scheme
   useEffect(() => {
-    const t = user?.theme || 'netease' // 默认主题：网易云
-    document.documentElement.dataset.theme = t
+    applyTheme(user?.theme || DEFAULT_THEME)
   }, [user])
 
   useEffect(() => {

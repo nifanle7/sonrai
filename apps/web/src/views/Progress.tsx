@@ -1,3 +1,4 @@
+import Artwork from '../components/Artwork'
 import { useEffect, useState } from 'react'
 import { api, fmtDuration, type UserStats } from '../api'
 import Icon from '../components/Icon'
@@ -39,8 +40,7 @@ export default function Progress() {
             <div key={b.id} className="progress-row" role="button" tabIndex={0}
               onClick={() => { location.hash = `#/collection/${b.id}` }}
               onKeyDown={(e) => e.key === 'Enter' && (location.hash = `#/collection/${b.id}`)}>
-              <img className="progress-cover" src={api.artworkURL(b.artworkItemId || b.id, 'small')} alt=""
-                onError={(e) => ((e.target as HTMLImageElement).style.visibility = 'hidden')} />
+              <Artwork id={b.artworkItemId || b.id} hasArtwork={!!b.artworkItemId} className="progress-cover" />
               <div className="progress-main">
                 <div className="progress-title">{b.title}</div>
                 <div className="page-sub">

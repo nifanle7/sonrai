@@ -21,7 +21,7 @@ export default function Rating({ type, id, initial = 0, size = 20, onChange }: {
     <span className="rating" role="radiogroup" aria-label="评分" onMouseLeave={() => setHover(0)}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button key={n} role="radio" aria-checked={stars === n} aria-label={`${n} 星`}
-          className={`star ${n <= shown ? 'on' : ''}`}
+          className={`star ${n <= shown ? 'is-active' : ''}`}
           onMouseEnter={() => setHover(n)} onClick={(e) => { e.stopPropagation(); void set(n) }}>
           <Icon name="star" size={size} filled={n <= shown} />
         </button>

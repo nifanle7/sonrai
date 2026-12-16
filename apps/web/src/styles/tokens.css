@@ -1,7 +1,23 @@
-/* Sonrai 设计系统 token（VIS-01）· 暗色优先 · 6 套主题中的 2 套内置（M0）
-   主题通过 html[data-theme] 切换，即时生效无需刷新（VIS-02②）。 */
+/* Sonrai 设计系统 token（VIS-01）· 暗色优先 · 主题通过 html[data-theme] 切换，即时生效无需刷新（VIS-02②）。
+   每套主题声明 color-scheme / --theme-color / --star，由 theme.ts 同步到浏览器 UI。 */
 
-:root,
+/* 首屏 fallback 与默认主题（网易云）保持一致，避免加载时闪现紫调 */
+:root {
+  --bg-0: #161616; --bg-1: #1d1d1d; --bg-2: #262626; --bg-3: #333333;
+  --text-1: #f5f5f5; --text-2: #bfbfbf; --text-3: #8f8f8f;
+  --accent: #e60026; --on-accent: #ffffff; --accent-2: #ff5c6c; --danger: #ff3b3b; --heart: #e60026;
+  --ring: rgba(230, 0, 38, 0.55);
+  --grad-cover: linear-gradient(160deg, #e60026, #ff7a45);
+  --shadow-deep: 0 24px 64px rgba(230, 0, 38, 0.15), 0 6px 18px rgba(0, 0, 0, 0.5);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #161616;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.45);
+  --state-success: #31c27c; --state-warning: #ffc069; --state-info: #ff5c6c;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.3);
+  --shadow-md: 0 12px 32px rgba(0,0,0,.5);
+}
+
 html[data-theme='midnight'] {
   --bg-0: #0b0d12; --bg-1: #12151d; --bg-2: #1a1e29; --bg-3: #232838;
   --text-1: #f2f4f8; --text-2: #aab2c5; --text-3: #8b94a8;
@@ -9,6 +25,13 @@ html[data-theme='midnight'] {
   --ring: rgba(124, 92, 255, 0.55);
   --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
   --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.55), 0 6px 18px rgba(0, 0, 0, 0.4);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #0b0d12;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.45);
+  --state-success: #2dd4bf; --state-warning: #ffc069; --state-info: #7c5cff;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.4);
+  --shadow-md: 0 10px 32px rgba(0,0,0,.45);
 }
 
 html[data-theme='paper'] {
@@ -18,6 +41,13 @@ html[data-theme='paper'] {
   --ring: rgba(180, 98, 45, 0.5);
   --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
   --shadow-deep: 0 24px 64px rgba(70, 60, 40, 0.25), 0 6px 18px rgba(70, 60, 40, 0.18);
+  --color-scheme: light; color-scheme: light;
+  --theme-color: #f6f4ee;
+  --star: #966000;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(255,253,247,.85);
+  --state-success: #2e6b4f; --state-warning: #9a6410; --state-info: #b4622d;
+  --shadow-sm: 0 2px 8px rgba(70,60,40,.10);
+  --shadow-md: 0 8px 28px rgba(70,60,40,.14);
 }
 
 html[data-theme='contrast'] {
@@ -27,6 +57,13 @@ html[data-theme='contrast'] {
   --ring: rgba(255, 210, 63, 0.8);
   --grad-cover: linear-gradient(160deg, var(--accent), var(--accent-2));
   --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.8);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #000000;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.7);
+  --state-success: #4cc9f0; --state-warning: #ffd23f; --state-info: #ffd23f;
+  --shadow-sm: 0 4px 16px rgba(0,0,0,.8);
+  --shadow-md: 0 12px 36px rgba(0,0,0,.9);
 }
 
 :root {
@@ -35,6 +72,8 @@ html[data-theme='contrast'] {
   --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-xl: 28px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
   --bar-h: 76px;
+  --tap-min: 44px;
+  --content-max: 1400px;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --dur-fast: 140ms; --dur: 220ms; /* VIS-03 ≤200ms 转场基线 */
 }
@@ -51,7 +90,7 @@ body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 a { color: inherit; text-decoration: none; }
-:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; border-radius: 4px; } /* VIS-04 可见焦点 */
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; } /* VIS-04 可见焦点（不覆盖组件自身圆角） */
 ::selection { background: var(--accent); color: var(--on-accent, #fff); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -66,6 +105,13 @@ html[data-theme='sunset'] {
   --ring: rgba(255, 122, 69, 0.55);
   --grad-cover: linear-gradient(160deg, #ff7a45, #ffc069);
   --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.45);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #1a0f0a;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.4);
+  --state-success: #ffc069; --state-warning: #ff7a45; --state-info: #ff7a45;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.4);
+  --shadow-md: 0 12px 32px rgba(0,0,0,.5);
 }
 
 /* —— 霓虹（Neon）—— */
@@ -76,6 +122,13 @@ html[data-theme='neon'] {
   --ring: rgba(255, 46, 136, 0.6);
   --grad-cover: linear-gradient(160deg, #ff2e88, #00e5ff);
   --shadow-deep: 0 24px 64px rgba(255, 46, 136, 0.18), 0 6px 18px rgba(0, 0, 0, 0.6);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #08010f;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.45);
+  --state-success: #00e5ff; --state-warning: #ff2e88; --state-info: #ff2e88;
+  --shadow-sm: 0 4px 18px rgba(255,46,136,.2);
+  --shadow-md: 0 12px 36px rgba(0,0,0,.6);
 }
 
 /* —— 极地（Arctic）—— */
@@ -86,6 +139,13 @@ html[data-theme='arctic'] {
   --ring: rgba(25, 118, 210, 0.5);
   --grad-cover: linear-gradient(160deg, #1976d2, #0097a7);
   --shadow-deep: 0 24px 64px rgba(30, 60, 90, 0.18), 0 6px 18px rgba(30, 60, 90, 0.12);
+  --color-scheme: light; color-scheme: light;
+  --theme-color: #f2f7fb;
+  --star: #966000;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(255,255,255,.85);
+  --state-success: #00796b; --state-warning: #9a6410; --state-info: #1976d2;
+  --shadow-sm: 0 2px 8px rgba(30,60,90,.10);
+  --shadow-md: 0 8px 28px rgba(30,60,90,.14);
 }
 
 /* —— Spotify（绿 · 黑底）—— */
@@ -96,6 +156,13 @@ html[data-theme='spotify'] {
   --ring: rgba(30, 215, 96, 0.55);
   --grad-cover: linear-gradient(160deg, #1ed760, #0b8f3a);
   --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.7), 0 6px 18px rgba(0, 0, 0, 0.5);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #000000;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.5);
+  --state-success: #1ed760; --state-warning: #ffc069; --state-info: #1ed760;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.5);
+  --shadow-md: 0 12px 32px rgba(0,0,0,.6);
 }
 
 /* —— 网易云音乐（红 · 黑底）—— */
@@ -106,6 +173,13 @@ html[data-theme='netease'] {
   --ring: rgba(230, 0, 38, 0.55);
   --grad-cover: linear-gradient(160deg, #e60026, #ff7a45);
   --shadow-deep: 0 24px 64px rgba(230, 0, 38, 0.15), 0 6px 18px rgba(0, 0, 0, 0.5);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #161616;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.45);
+  --state-success: #31c27c; --state-warning: #ffc069; --state-info: #ff5c6c;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.4);
+  --shadow-md: 0 12px 32px rgba(0,0,0,.5);
 }
 
 /* —— Apple Music（粉白 · 明亮）—— */
@@ -116,6 +190,13 @@ html[data-theme='applemusic'] {
   --ring: rgba(250, 36, 60, 0.5);
   --grad-cover: linear-gradient(160deg, #fa243c, #ff8a5b);
   --shadow-deep: 0 24px 64px rgba(30, 30, 50, 0.16), 0 6px 18px rgba(30, 30, 50, 0.1);
+  --color-scheme: light; color-scheme: light;
+  --theme-color: #fbfbfd;
+  --star: #966000;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(255,255,255,.9);
+  --state-success: #00796b; --state-warning: #9a6410; --state-info: #fa243c;
+  --shadow-sm: 0 2px 8px rgba(30,30,50,.08);
+  --shadow-md: 0 8px 28px rgba(30,30,50,.12);
 }
 
 /* —— QQ 音乐（青蓝 · 暗底）—— */
@@ -126,4 +207,11 @@ html[data-theme='qqmusic'] {
   --ring: rgba(49, 194, 124, 0.55);
   --grad-cover: linear-gradient(160deg, #31c27c, #28a9e0);
   --shadow-deep: 0 24px 64px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.4);
+  --color-scheme: dark; color-scheme: dark;
+  --theme-color: #0d1117;
+  --star: #ffc069;
+  --surface-1: var(--bg-1); --surface-2: var(--bg-2); --surface-sunken: var(--bg-2); --surface-overlay: rgba(0,0,0,.45);
+  --state-success: #31c27c; --state-warning: #ffc069; --state-info: #28a9e0;
+  --shadow-sm: 0 4px 14px rgba(0,0,0,.4);
+  --shadow-md: 0 12px 32px rgba(0,0,0,.5);
 }

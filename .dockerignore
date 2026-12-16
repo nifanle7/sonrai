@@ -26,5 +26,19 @@ apps/web/node_modules
 apps/web/dist
 apps/server/web/dist
 
+# 单元测试 / 本地调试脚本：仅本地保留，不进构建上下文、不进镜像
+**/*_test.go
+apps/web/dbg-seek.mjs
+apps/web/player-regression.mjs
+apps/web/shot-new.mjs
+apps/web/verify-new.mjs
+fixture/smoke.sh
+scripts/check-contrast.mjs
+
+# 产品需求与设计文档、图标草稿：不进镜像
+REQUIREMENTS.md
+docs
+icons
+
 # 其它
 tmp
