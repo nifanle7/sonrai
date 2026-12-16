@@ -70,30 +70,66 @@ jobs:
             type=raw,value=latest
 
       # GHCR 推送是必须的（用内置 GITHUB_TOKEN，无需额外 secret）
+      # 用 shell 循环重试：拉取基础镜像/推送 registry 偶发网络抖动不应让发布失败
       - name: Build and push multi-arch image (GHCR)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VERSION=${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # metadata-action 输出的 tags 是多行的，每行一个独立 tag，需拆成多个 --tag 参数
+          TAG_ARGS=()
+          while IFS= read -r t; do
+            [ -n "$t" ] && TAG_ARGS+=(--tag "$t")
+          done <<'EOF'
+          ${{ steps.meta.outputs.tags }}
+          EOF
+          LABEL_ARGS=()
+          while IFS= read -r l; do
+            [ -n "$l" ] && LABEL_ARGS+=(--label "$l")
+          done <<'EOF'
+          ${{ steps.meta.outputs.labels }}
+          EOF
+          for i in 1 2 3; do
+            echo "=== push to GHCR 第 $i 次尝试 ==="
+            if docker buildx build \
+                --platform linux/amd64,linux/arm64,linux/arm/v7 \
+                --push \
+                "${TAG_ARGS[@]}" \
+                "${LABEL_ARGS[@]}" \
+                --build-arg "VERSION=${{ github.ref_name }}" \
+                .; then break; fi
+            if [ "$i" = "3" ]; then echo "推送到 GHCR 连续 3 次失败"; exit 1; fi
+            sleep $((i * 15))
+          done
 
       # Docker Hub 推送独立执行：失败不阻断 GHCR 发布（构建层走缓存，很快）
       - name: Build and push multi-arch image (Docker Hub)
         if: steps.dockerhub.conclusion == 'success'
         continue-on-error: true
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
-          tags: ${{ steps.meta-hub.outputs.tags }}
-          labels: ${{ steps.meta-hub.outputs.labels }}
-          build-args: |
-            VERSION=${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG_ARGS=()
+          while IFS= read -r t; do
+            [ -n "$t" ] && TAG_ARGS+=(--tag "$t")
+          done <<'EOF'
+          ${{ steps.meta-hub.outputs.tags }}
+          EOF
+          LABEL_ARGS=()
+          while IFS= read -r l; do
+            [ -n "$l" ] && LABEL_ARGS+=(--label "$l")
+          done <<'EOF'
+          ${{ steps.meta-hub.outputs.labels }}
+          EOF
+          for i in 1 2 3; do
+            echo "=== push to Docker Hub 第 $i 次尝试 ==="
+            if docker buildx build \
+                --platform linux/amd64,linux/arm64,linux/arm/v7 \
+                --push \
+                "${TAG_ARGS[@]}" \
+                "${LABEL_ARGS[@]}" \
+                --build-arg "VERSION=${{ github.ref_name }}" \
+                .; then break; fi
+            if [ "$i" = "3" ]; then echo "推送到 Docker Hub 连续 3 次失败"; exit 1; fi
+            sleep $((i * 15))
+          done
 
       - name: Verify images are reachable
         run: |
@@ -149,9 +185,18 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
+      # npm registry 偶发不可达会让构建在数十秒内失败，重试若干次避免网络抖动阻断发布
       - name: Build web assets
         working-directory: apps/web
-        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org && npm run build
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            echo "=== npm ci 第 $i 次尝试 ==="
+            if npm ci --no-audit --no-fund --registry=https://registry.npmjs.org; then break; fi
+            if [ "$i" = "3" ]; then echo "npm ci 连续 3 次失败"; exit 1; fi
+            sleep $((i * 15))
+          done
+          npm run build
 
       - name: Embed web assets into server
         run: |

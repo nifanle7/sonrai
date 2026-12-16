@@ -25,9 +25,19 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
+      # npm registry 与 Docker Hub 偶发不可达会让构建在数十秒内失败。
+      # 这里重试若干次，避免网络抖动直接判定发布失败。
       - name: Web build (typecheck + vite)
         working-directory: apps/web
-        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org && npm run build
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            echo "=== npm ci 第 $i 次尝试 ==="
+            if npm ci --no-audit --no-fund --registry=https://registry.npmjs.org; then break; fi
+            if [ "$i" = "3" ]; then echo "npm ci 连续 3 次失败"; exit 1; fi
+            sleep $((i * 15))
+          done
+          npm run build
 
       - name: Embed web assets
         run: |
@@ -44,9 +54,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # 拉取基础镜像时的瞬时网络失败直接重试，避免整条流水线被抖断
       - name: Build image (smoke check, no push)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          tags: sonrai:ci
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            echo "=== docker build 第 $i 次尝试 ==="
+            if docker buildx build --load --platform linux/amd64 -t sonrai:ci .; then break; fi
+            if [ "$i" = "3" ]; then echo "docker build 连续 3 次失败"; exit 1; fi
+            sleep $((i * 15))
+          done
