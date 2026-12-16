@@ -33,8 +33,15 @@
 
 ### 其它
 
-- 默认镜像源切换到 Docker Hub（`nifanle7/sonrai`），GHCR 作为备用源；
-  发布流水线仍然同时推送两个仓库。
+- **默认镜像源改为 GHCR**（`ghcr.io/nifanle7/sonrai`）。
+  实测国内网络访问 Docker Hub 官方源 `registry-1.docker.io` 常直接超时
+  （`Client.Timeout exceeded while waiting for headers`），
+  而 GHCR 直连通常正常。发布流水线仍然同时推送两个仓库。
+  使用 Docker Hub 源时建议配合镜像加速前缀或 NAS 侧的 registry-mirrors 配置。
+- **发布流水线不再掩盖 Docker Hub 问题**：镜像可达性校验中，Docker Hub 不可达
+  现在会显式报错（此前只是 warning，会出现"流水线全绿但镜像拉不到"的情况）。
+- 新增 `verify-registry.yml` 手动诊断工作流，可在 Actions 页一键确认
+  两个 registry 上的镜像与 tag 是否真实存在。
 
 ---
 

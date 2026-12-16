@@ -1,0 +1,64 @@
+name: Verify published images
+
+# 一次性诊断：确认两个 registry 上的镜像是否真实存在且可拉取。
+# 用 workflow_dispatch 手动触发。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要检查的版本标签（如 0.3.4 或 latest）'
+        required: true
+        default: 'latest'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GitHub Container Registry
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          for ref in "ghcr.io/nifanle7/sonrai:$TAG"; do
+            echo "=== $ref ==="
+            if docker manifest inspect "$ref" >/dev/null 2>&1; then
+              echo "OK  $ref 可达"
+              docker manifest inspect "$ref" | head -20
+            else
+              echo "FAIL $ref 不可达"
+            fi
+          done
+
+      - name: Check Docker Hub
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          for ref in "nifanle7/sonrai:$TAG"; do
+            echo "=== $ref ==="
+            if docker manifest inspect "$ref" >/dev/null 2>&1; then
+              echo "OK  $ref 可达"
+              docker manifest inspect "$ref" | head -20
+            else
+              echo "FAIL $ref 不可达（仓库可能未创建，或 tag 不存在）"
+            fi
+          done
+
+      - name: List all tags on Docker Hub
+        run: |
+          set +e
+          TOKEN=$(curl -fsSL "https://auth.docker.io/token?service=registry.docker.io&scope=repository:nifanle7/sonrai:pull" | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
+          if [ -z "$TOKEN" ]; then echo "取 token 失败"; exit 0; fi
+          echo "=== Docker Hub tags ==="
+          curl -fsSL -H "Authorization: Bearer $TOKEN" \
+            "https://registry-1.docker.io/v2/nifanle7/sonrai/tags/list" | python3 -m json.tool
+          echo ""
+          echo "=== Docker Hub 仓库信息 ==="
+          curl -fsSL "https://hub.docker.com/v2/repositories/nifanle7/sonrai/" | python3 -c "
+          import sys,json
+          try:
+            d=json.load(sys.stdin)
+            print('name:', d.get('name'), '| private:', d.get('is_private'), '| pulls:', d.get('pull_count'))
+          except Exception as e:
+            print('读取失败:', e)
+          " || echo "仓库信息读取失败（仓库可能不存在）"

@@ -133,13 +133,15 @@ jobs:
 
       - name: Verify images are reachable
         run: |
+          set -uo pipefail
           VER="${{ github.ref_name }}"
           VER="${VER#v}"
+          RC=0
           for ref in "ghcr.io/nifanle7/sonrai:$VER" "ghcr.io/nifanle7/sonrai:latest"; do
             if docker manifest inspect "$ref" >/dev/null 2>&1; then
               echo "OK  $ref"
             else
-              echo "FAIL $ref"; exit 1
+              echo "FAIL $ref"; RC=1
             fi
           done
           if [ "${{ steps.dockerhub.conclusion }}" = "success" ]; then
@@ -147,10 +149,16 @@ jobs:
               if docker manifest inspect "$ref" >/dev/null 2>&1; then
                 echo "OK  $ref"
               else
-                echo "::warning title=Docker Hub 镜像不可达::仓库 nifanle7/sonrai 可能尚未在 hub.docker.com 创建"
+                # Docker Hub 推送成功但镜像不可达，通常是仓库 nifanle7/sonrai 未在
+                # hub.docker.com 创建 —— registry 不会自动建仓库。必须暴露出来，
+                # 否则用户拉取失败却看不到任何提示。
+                echo "::error title=Docker Hub 镜像不可达::仓库 nifanle7/sonrai 可能尚未在 hub.docker.com 创建；请先创建该仓库再发布。"; RC=1
               fi
             done
+          else
+            echo "::warning title=跳过 Docker Hub 校验::Docker Hub 登录失败，本次仅发布 GHCR 镜像"
           fi
+          exit $RC
 
   # ---------- 2) 裸二进制 Release 附件（每个架构 + 校验和） ----------
   binaries:
@@ -264,10 +272,13 @@ jobs:
 
             **容器镜像（推荐）**
             ```bash
-            docker pull nifanle7/sonrai:${{ github.ref_name }}
+            # 国内建议用 GHCR：Docker Hub 官方源在大陆可达性较差，直连常超时
+            docker pull ghcr.io/nifanle7/sonrai:${{ github.ref_name }}
+            # 备用：Docker Hub
+            # docker pull nifanle7/sonrai:${{ github.ref_name }}
             ```
 
-            同时推送到 Docker Hub 与 GHCR（`ghcr.io/nifanle7/sonrai`），并推送 latest 标签。支持 linux/amd64、linux/arm64、linux/arm/v7。
+            同时推送到 Docker Hub 与 GHCR，并推送 latest 标签。支持 linux/amd64、linux/arm64、linux/arm/v7。
 
             **二进制**：见下方附件（Linux/macOS/Windows），用 `SHA256SUMS.txt` 校验：
             ```bash

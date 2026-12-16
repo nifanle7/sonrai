@@ -22,7 +22,7 @@ COPY apps/server/ ./
 COPY --from=web /src/apps/web/dist ./web/dist
 
 ARG TARGETOS TARGETARCH TARGETVARIANT
-ARG VERSION=0.3.4
+ARG VERSION=0.3.5
 # GOARM 由 TARGETVARIANT 推导（arm/v7 → 7）
 RUN export CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     && case "$TARGETARCH$TARGETVARIANT" in armv7) export GOARM=7;; esac \

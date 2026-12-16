@@ -2,7 +2,7 @@
 # 用法：docker compose up -d  → 打开 http://<NAS_IP>:4535 完成首启向导
 services:
   sonrai:
-    image: nifanle7/sonrai:latest        # 多架构：amd64 / arm64 / armv7；备用源 ghcr.io/nifanle7/sonrai:latest
+    image: ghcr.io/nifanle7/sonrai:latest   # 多架构：amd64 / arm64 / armv7；备用源 nifanle7/sonrai:latest（Docker Hub 国内需镜像加速）
     container_name: sonrai
     restart: unless-stopped
     ports:
