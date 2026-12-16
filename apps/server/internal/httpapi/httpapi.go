@@ -39,7 +39,7 @@ import (
 )
 
 // Version 由构建注入（ldflags）或回退默认。
-var Version = "0.3.5"
+var Version = "0.3.6"
 
 type Server struct {
 	cfg    *config.Config
@@ -120,6 +120,8 @@ func (s *Server) Router() http.Handler {
 	api.HandleFunc("POST /me/api-keys", s.authz(s.hCreateKey))
 	api.HandleFunc("GET /me/api-keys", s.authz(s.hListKeys))
 	api.HandleFunc("DELETE /me/api-keys/{id}", s.authz(s.hRevokeKey))
+	api.HandleFunc("POST /me/password", s.authz(s.hChangeMyPassword))
+	api.HandleFunc("POST /me/subsonic-credentials", s.authz(s.hRefreshSubsonicCredentials))
 
 	api.HandleFunc("GET /libraries", s.authz(s.hLibraries))
 	api.HandleFunc("POST /libraries", s.authzAdmin(s.hAddLibrary))
@@ -364,6 +366,53 @@ func (s *Server) hCreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // hListKeys 当前用户的有效 API Key 列表（USR-02）。
+// hChangeMyPassword：当前用户自助修改密码（USR-04）。
+// 改密后自动刷新 Subsonic token+salt 所需的加密口令副本，
+// 第三方客户端（音流等）随即可用新密码登录，无需手动配置环境变量。
+func (s *Server) hChangeMyPassword(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	var body struct {
+		OldPassword string `json:"oldPassword"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": "参数无效"})
+		return
+	}
+	if body.OldPassword == "" || body.NewPassword == "" {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": "旧密码与新密码均必填"})
+		return
+	}
+	// 校验旧密码，避免拿到会话的人直接改密。
+	if _, err := s.auth.CheckLogin(u.Username, body.OldPassword, clientIP(r)); err != nil {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": "旧密码不正确"})
+		return
+	}
+	if _, err := s.auth.UpdateUser(u.ID, nil, body.NewPassword); err != nil {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.json(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// hRefreshSubsonicCredentials：验证密码后重写 Subsonic token+salt 凭据副本。
+// 用于密钥变更导致第三方客户端无法登录时，用户在设置页自助修复。
+func (s *Server) hRefreshSubsonicCredentials(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": "密码必填"})
+		return
+	}
+	if err := s.auth.RefreshSubsonicSecret(u.Username, body.Password); err != nil {
+		s.json(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.json(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (s *Server) hListKeys(w http.ResponseWriter, r *http.Request) {
 	keys, err := s.auth.ListAPIKeys(userFrom(r).ID)
 	if err != nil {
@@ -386,9 +435,56 @@ func (s *Server) hRevokeKey(w http.ResponseWriter, r *http.Request) {
 // ---------- 首启向导（DEP-18） ----------
 
 func (s *Server) hSetupStatus(w http.ResponseWriter, r *http.Request) {
-	init, _ := db.IsInitialized(s.db)
+	init, err := db.IsInitialized(s.db)
+	if err != nil {
+		// 查询失败不能当作“未初始化”，否则已建管理员的实例会被拉回首启向导
+		s.serverErr(w, err)
+		return
+	}
 	libs, _ := model.ListLibraries(s.db)
+	w.Header().Set("Cache-Control", "no-store")
 	s.json(w, http.StatusOK, map[string]any{"initialized": init, "libraries": libs})
+}
+
+type setupLibrary struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	ContentType string `json:"contentType"`
+}
+
+// autoSetupLibraries 在首启向导未指定目录时，自动收集已配置/已挂载的标准媒体目录。
+// 只纳入实际存在且可读的目录，不因缺失目录阻断向导；用户之后仍可在设置页增删曲库。
+func (s *Server) autoSetupLibraries() []setupLibrary {
+	var out []setupLibrary
+	seen := map[string]bool{}
+	add := func(name, p, ct string) {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			return
+		}
+		if ct != model.ContentTypeMusic && ct != model.ContentTypeAudiobook && ct != model.ContentTypePodcast {
+			return
+		}
+		fi, err := os.Stat(p)
+		if err != nil || !fi.IsDir() {
+			return
+		}
+		d, err := os.Open(p)
+		if err != nil {
+			return
+		}
+		_ = d.Close()
+		seen[p] = true
+		out = append(out, setupLibrary{Name: name, Path: p, ContentType: ct})
+	}
+	for _, l := range s.cfg.Libraries {
+		add(l.Name, l.Path, l.ContentType)
+	}
+	// 容器/NAS 部署最常见的挂载点（compose 默认 /music + /books；部分脚本用 /audiobooks）
+	add("音乐", "/music", model.ContentTypeMusic)
+	add("有声书", "/books", model.ContentTypeAudiobook)
+	add("有声书", "/audiobooks", model.ContentTypeAudiobook)
+	return out
 }
 
 func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
@@ -401,11 +497,7 @@ func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
 			Username string `json:"username"`
 			Password string `json:"password"`
 		} `json:"admin"`
-		Libraries []struct {
-			Name        string `json:"name"`
-			Path        string `json:"path"`
-			ContentType string `json:"contentType"`
-		} `json:"libraries"`
+		Libraries []setupLibrary `json:"libraries"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.json(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -416,8 +508,12 @@ func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
 		s.json(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	libs := body.Libraries
+	if len(libs) == 0 {
+		libs = s.autoSetupLibraries()
+	}
 	created := []model.Library{}
-	for _, l := range body.Libraries {
+	for _, l := range libs {
 		ct := l.ContentType
 		if ct != model.ContentTypeMusic && ct != model.ContentTypeAudiobook && ct != model.ContentTypePodcast {
 			s.json(w, http.StatusBadRequest, map[string]string{"error": "content_type 必须是 music / audiobook"})
@@ -454,7 +550,7 @@ func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
 			s.scan.ScanLibrary(l, "full")
 		}
 	}()
-	s.json(w, http.StatusOK, map[string]any{"user": u, "libraries": created, "scanning": true})
+	s.json(w, http.StatusOK, map[string]any{"user": u, "libraries": created, "scanning": len(created) > 0})
 }
 
 func (s *Server) hMe(w http.ResponseWriter, r *http.Request) {

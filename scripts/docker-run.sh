@@ -50,9 +50,8 @@ done
 echo
 echo "──────── Sonrai (Docker) 已启动 ────────"
 echo "  访问地址：http://localhost:$PORT"
-echo "  首次打开会进入向导：创建管理员 → 添加曲库"
-echo "    音乐目录（容器内）：/music"
-echo "    有声书目录（容器内）：/audiobooks"
+echo "  首次打开会进入向导：创建管理员即可"
+echo "    已挂载目录（容器内）：/music、/audiobooks 会自动识别并扫描"
 echo "  数据目录：$DATA_DIR"
 echo "  查看日志：docker logs -f $NAME"
 echo "  停止：    docker rm -f $NAME"

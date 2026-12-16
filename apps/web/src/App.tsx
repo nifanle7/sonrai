@@ -22,18 +22,32 @@ export function useHashRoute() {
 
 export default function App() {
   const [offline, setOffline] = useState(!navigator.onLine)
-  const [phase, setPhase] = useState<'loading' | 'setup' | 'login' | 'app'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'setup' | 'login' | 'app' | 'unreachable'>('loading')
+  const [bootTry, setBootTry] = useState(0)
   const [user, setUser] = useState<User | null>(null)
   const init = usePlayer((s) => s.init)
 
   const { view, arg } = useHashRoute()
   useEffect(() => {
+    let alive = true
     void (async () => {
-      const st = await api.setupStatus().catch(() => null)
-      if (!st) { setPhase('setup'); return }
+      // 更新重启 / 车机刚联网时接口可能暂时不可达：网络失败 ≠ 未初始化。
+      // 只有服务端明确返回 initialized:false 才进入首启向导，否则重试后提示无法连接。
+      let st: Awaited<ReturnType<typeof api.setupStatus>> | null = null
+      for (let i = 0; i < 4 && alive; i++) {
+        try {
+          st = await api.setupStatus()
+          break
+        } catch {
+          await new Promise((r) => setTimeout(r, 600 * (i + 1)))
+        }
+      }
+      if (!alive) return
+      if (!st) { setPhase('unreachable'); return }
       if (!st.initialized) { setPhase('setup'); return }
       try {
         const u = await api.me()
+        if (!alive) return
         setUser(u)
         syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }) // ABD-05：听书默认倍速
         syncSilencePrefs({ silenceSkipDb: u.silenceSkipDb, silenceSkipSec: u.silenceSkipSec }) // ABD-08
@@ -41,9 +55,10 @@ export default function App() {
         applyReplayGain((u.replayGainMode as 'off' | 'track' | 'album') || 'off', u.replayGainPreGain || 0)
         syncCrossfade(Number(localStorage.getItem('sonrai:crossfade') || 0)) // PLA-08
         setPhase('app')
-      } catch { setPhase('login') }
+      } catch { if (alive) setPhase('login') }
     })()
-  }, [])
+    return () => { alive = false }
+  }, [bootTry])
 
   useEffect(() => { if (phase === 'app') void init() }, [phase, init])
 
@@ -60,7 +75,17 @@ export default function App() {
 
   if (view === 's' && arg) return <ShareLanding token={arg} />
   if (phase === 'loading') return <div className="boot-skeleton" aria-busy="true"><div className="sk sk-cover" /><div className="sk sk-line w60" /><div className="sk sk-line w40" /></div>
-  if (phase === 'setup') return <Setup onDone={(u) => { setUser(u); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); setPhase('app') }} />
+  if (phase === 'unreachable') return (
+    <div className="auth-wrap">
+      <div className="auth-card">
+        <img className="logo" src="/icon.svg" alt="" aria-hidden />
+        <h1>Sonrai</h1>
+        <p className="muted">无法连接服务器{offline ? '（当前离线）' : ''}。如果是刚更新或重启，请稍候重试。</p>
+        <button className="btn primary lg block" onClick={() => { setPhase('loading'); setBootTry((t) => t + 1) }}>重试</button>
+      </div>
+    </div>
+  )
+  if (phase === 'setup') return <Setup onDone={(u) => { setUser(u); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); setPhase('app') }} onAlreadyInitialized={() => setPhase('login')} />
   if (phase === 'login') return <Login onDone={(u) => { setUser(u); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); setPhase('app') }} />
   return (<>
     {offline && <div className="offline-chip" role="status"><Icon name="warning" size={14} /> 离线中 — 外壳可用，进度将回线补报</div>}

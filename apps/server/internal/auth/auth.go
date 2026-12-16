@@ -63,7 +63,7 @@ type Store struct {
 // NewStoreWithDataDir 使用数据目录派生默认 token 加密密钥构造 Store。
 func NewStoreWithDataDir(db *sql.DB, log *slog.Logger, maxTries int, window time.Duration, dataDir string) *Store {
 	return &Store{db: db, log: log, tries: maxTries, window: window,
-		tokenKey: resolveTokenKey(dataDir), ipFails: map[string][]int64{}}
+		tokenKey: resolveTokenKey(db, dataDir), ipFails: map[string][]int64{}}
 }
 
 func NewStore(db *sql.DB, log *slog.Logger, maxTries int, window time.Duration) *Store {

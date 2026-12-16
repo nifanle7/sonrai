@@ -114,7 +114,7 @@ services:
 ./sonrai serve    # 默认 :4535，数据目录 ./data（SONRAI_DATA_DIR 可改）
 ```
 
-启动后打开 `http://localhost:4535`，按首启向导创建管理员并添加媒体目录。
+启动后打开 `http://localhost:4535`，按首启向导创建管理员即可；已挂载的 `/music`、`/books`、`/audiobooks` 会自动识别并扫描，其他目录可稍后在 **设置 → 曲库** 添加。
 
 ### NAS 部署（群晖 / 极空间 / 威联通等）
 
@@ -174,7 +174,7 @@ docker run -d --name sonrai --restart unless-stopped \
   ghcr.io/nifanle7/sonrai:latest
 ```
 
-**完成后**：浏览器打开 `http://<NAS_IP>:4535`，创建管理员并添加曲库。**曲库路径填容器内路径 `/music`、`/books`**，不是 NAS 宿主机路径。
+**完成后**：浏览器打开 `http://<NAS_IP>:4535`，创建管理员即可开始；已挂载的 `/music`、`/books` 会自动识别并扫描（无需手动填写路径）。
 
 > - 镜像同时发布在 GHCR (`ghcr.io/nifanle7/sonrai`) 与 Docker Hub (`nifanle7/sonrai`)，支持 amd64 / arm64 / armv7，拉取时自动匹配架构。
 > - **国内默认用 GHCR**：Docker Hub 官方源 `registry-1.docker.io` 在中国大陆可达性很差，
@@ -244,7 +244,7 @@ make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
 ## 常见问题
 
 **Q：必须挂两个目录（音乐 + 有声书）吗？**
-不用。只挂音乐或只挂有声书都能开箱运行，首启向导里按实际声明内容类型即可。
+不用。只挂音乐或只挂有声书都能开箱运行，首启向导会自动识别已挂载的目录；未挂载的目录可稍后在设置里添加。
 
 **Q：`.aax` / Audible 加密书能听吗？**
 不能，这是刻意的安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
@@ -252,13 +252,11 @@ make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
 **Q：第三方客户端登录为什么失败？**
 Sonrai 支持 Subsonic 的 `token+salt`（md5(password+salt)）登录，音流等标准客户端可直接用账号密码连接。
 
-实现说明：主口令仍以 argon2id 单向散列保存；token+salt 校验使用单独保存的一份 AES-GCM 加密口令副本（密钥取自 `SONRAI_SUBSONIC_SECRET`，未设置时由数据目录派生）。新用户/改密自动写入该副本；老库升级后，若某账号没有该副本，可在启动时用环境变量补写一次：
+实现说明：主口令仍以 argon2id 单向散列保存；token+salt 校验使用单独保存的一份 AES-GCM 加密口令副本。加密密钥优先级：`SONRAI_SUBSONIC_SECRET` 环境变量 > 数据库 `meta` 表持久化（自动生成，重启/换部署目录不变）。新用户、修改密码时自动写入该副本。
 
-```bash
-SONRAI_SUBSONIC_USER=admin SONRAI_SUBSONIC_PASSWORD='你的密码' ./bin/sonrai serve
-```
+**改密码请走设置页**（设置 → 修改密码），改完音流等客户端用新密码即可登录，服务端会同步刷新其登录凭据，无需改 docker compose。
 
-启动日志出现 `已补写 Subsonic token 凭据` 后即可移除这两个环境变量。也可在设置页创建 API Key 直接作为密码填入客户端。
+如果第三方客户端突然登不上（曾更换部署目录或密钥），在设置页「第三方客户端无法登录？」里输入当前密码点「修复登录」即可自助修复。也可用 API Key 登录：设置页生成 API Key，客户端填 `?apiKey=xxx`（OpenSubsonic 标准，不带用户名）或 `t=<key>`。
 
 **音流（Musiver）兼容性**：默认不发送 `f=json` 且按 XML/XSD 解析，sonrai 的 Subsonic 层已按规范支持：缺省返回 XML（属性式 `<subsonic-response status="ok">`）、`getAlbum` 的 song 嵌套在 album 内、`duration` 为整数秒、`getOpenSubsonicExtensions` 免认证、歌词用 `getLyricsBySongId`（`lyricsList/structuredLyrics` 结构）与经典 `getLyrics`、stream 支持 `timeOffset`（transcodeOffset 扩展）及 `estimateContentLength` 预估长度。歌单、流派（`getGenres`/`getSongsByGenre`/`getTopSongs`）、收藏评分（`star`/`unstar`/`setRating`）端点均已实现。
 

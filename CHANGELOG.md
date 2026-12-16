@@ -2,6 +2,63 @@
 
 本项目遵循语义化版本。每个版本的变更记录在此文件。
 
+## v0.3.6 — 第三方客户端兼容性与登录体系加固
+
+本版本聚焦 Subsonic/OpenSubsonic 协议兼容性（音流 / Musiver 等客户端）、
+登录凭据可靠性，以及首启向导在容器/NAS 环境的开箱体验。
+
+### 重大改进
+
+- **Subsonic token+salt 登录凭据不再因部署变化失效**
+  原实现按数据目录绝对路径派生加密密钥，Docker 容器重建或挂载路径变化后，
+  存量 `subsonic_secret` 无法解密，导致第三方客户端「密码正确却登录失败」且无任何日志。
+  现在密钥持久化到数据库 `meta` 表（优先级：`SONRAI_SUBSONIC_SECRET` 环境变量 > 库内密钥），
+  与容器生命周期、目录路径彻底解耦；解密失败会记录告警日志。
+- **设置页新增「修改密码」**
+  用户可自助改密（需验证旧密码），服务端同步刷新 Subsonic 凭据副本，
+  音流等客户端用新密码即可登录——无需再在 docker-compose 里配置
+  `SONRAI_SUBSONIC_USER/PASSWORD`。
+- **设置页新增「第三方客户端无法登录？→ 修复登录」**
+  存量凭据失效时，验证当前密码即可重写凭据副本，无需管理员介入。
+- **支持 OpenSubsonic 标准 `apiKey` 参数**
+  `?apiKey=<key>`（不带 `u`）或 `?t=<key>`（不带 `u`）均可用 API Key 认证。
+
+### Subsonic / OpenSubsonic 兼容性
+
+- 缺省返回 **XML**（属性式 `<subsonic-response status="ok">`），`f=json` 返回 JSON——
+  修正此前始终返回 JSON 导致音流「response parse error」的问题。
+- `getAlbum` 的曲目列表按规范**嵌套在 `<album>` 内**；`duration` 改为**整数秒**（XSD 要求）。
+- `getOpenSubsonicExtensions` 免认证（规范要求公开访问）。
+- 新增端点：`getCoverArt`（含 `ia-`/`al-` 两种 id 与封面回退）、
+  `getLyricsBySongId`（`lyricsList/structuredLyrics` 结构）、经典 `getLyrics`、
+  `getScanStatus`（真实曲目数 + Navidrome 风格 albumCount/artistCount/folderCount/lastScan）、
+  `getPlaylists`/`getPlaylist`/`createPlaylist`/`updatePlaylist`/`deletePlaylist`
+  （曲目元素名按规范使用 `<entry>`）、`getGenres`/`getSongsByGenre`/`getTopSongs`/
+  `getRandomSongs`/`getSimilarSongs`、`getStatistics`、`getPlayQueue`/`savePlayQueue`/
+  `reportPlayback`、`star`/`unstar`/`setRating`（响应带 `starred`/`userRating`）。
+- `search3` 支持 `songOffset`/`albumOffset`/`artistOffset` 分页（此前每页返回同一批数据，
+  导致音流无限滚动、曲目大量重复）；末页不再输出空 `<song/>` 元素（幽灵"未知时长"曲目）。
+- 歌曲列表过滤掉有声书与伪艺术家（`_broadcast_` 等）；stream 支持 `timeOffset`
+  与 `estimateContentLength`，修复起播进度条抖动。
+- `getUser` 返回用户可访问的 `folder` 列表。
+
+### 首启向导与 Web
+
+- 首启向导简化为「创建管理员即可」：服务端自动识别已挂载的 `/music`、`/books`、
+  `/audiobooks` 目录并扫描；未挂载的可稍后在设置里添加。
+- 前端启动流程区分「网络不可达」与「未初始化」：更新/重启期间接口暂时不可达时重试而非误进首启向导；
+  新增「无法连接服务器 → 重试」页面。
+- **修复 API Key 生成后「复制」按钮无效**：局域网 HTTP 下 `navigator.clipboard` 不可用，
+  新增 `clipboard.ts` 工具（`execCommand` 兜底），成功/失败都有明确提示；分享链接复制同样修复。
+
+### 测试
+
+- 新增 Subsonic 全端点冒烟测试（`smoke_test.go`，覆盖认证、格式协商、浏览、检索、歌单 CRUD、
+  收藏评分、歌词、封面、串流、分页与统计），已加入 `make smoke` / `make test`。
+- 新增 token 凭据持久化、自助修复、密钥优先级等单元测试（`token_test.go`）。
+
+---
+
 ## v0.3.4 — 车机天际屏专辑封面修复
 
 ### 修复

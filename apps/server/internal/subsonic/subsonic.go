@@ -32,7 +32,7 @@ import (
 
 const apiVersion = "1.16.1"
 const serverName = "sonrai"
-const serverVersion = "0.3.5"
+const serverVersion = "0.3.6"
 
 type Handler struct {
 	db     *sql.DB
@@ -160,6 +160,14 @@ func (h *Handler) authed(r *http.Request) (*auth.User, int, string) {
 		return nil, 10, "参数解析失败"
 	}
 	q := r.Form
+	// OpenSubsonic 标准：apiKey 参数单独使用，且不能带 u。
+	// 支持后客户端可只用 API Key 登录（无需账号密码）。
+	if key := q.Get("apiKey"); key != "" {
+		if u, err := h.store.APIKeyUser(key); err == nil {
+			return u, 0, ""
+		}
+		return nil, 40, "认证失败"
+	}
 	username := q.Get("u")
 	if username == "" {
 		return nil, 10, "必填参数缺失：u"
@@ -175,6 +183,13 @@ func (h *Handler) authed(r *http.Request) (*auth.User, int, string) {
 		return u, 0, ""
 	}
 	t := q.Get("t")
+	if t != "" && username == "" {
+		// 无 u 但有 t：按 API Key 语义处理（OpenSubsonic 允许）。
+		if u, err := h.store.APIKeyUser(t); err == nil {
+			return u, 0, ""
+		}
+		return nil, 40, "认证失败"
+	}
 	if t != "" {
 		if u, err := h.store.SessionUser(t); err == nil && u.Username == username {
 			return u, 0, ""

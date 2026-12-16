@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { showOSD } from './feedback'
+import { copyText } from '../clipboard'
 import { api, fmtDuration, type ShareLink } from '../api'
 import Icon from './Icon'
 import Select from './Select'
@@ -37,7 +39,9 @@ export default function ShareDialog({ kind, itemId, title, isBook, onClose }: {
               onFocus={(e) => e.target.select()} aria-label="分享链接" />
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button className="btn primary" style={{ flex: 1 }} onClick={async () => {
-                try { await navigator.clipboard.writeText(url); onClose() } catch { /* noop */ }
+                // 复制失败时提示用户手动选择（局域网 HTTP 下 Clipboard API 不可用）
+                if (await copyText(url)) onClose()
+                else showOSD('复制失败，请手动选择链接复制')
               }}>复制链接</button>
               <button className="btn ghost" onClick={onClose}>完成</button>
             </div>

@@ -27,24 +27,59 @@ import (
 
 const subsonicSecretEnv = "SONRAI_SUBSONIC_SECRET"
 
+// tokenKeyMetaKey 是密钥在 meta 表里的键名。
+const tokenKeyMetaKey = "subsonic_token_key"
+
 // tokenKey 为 AES-GCM 密钥（32 字节）。
 type tokenKey [32]byte
 
-// resolveTokenKey 解析加密密钥：优先环境变量，其次数据目录派生的本机密钥。
-func resolveTokenKey(dataDir string) tokenKey {
+// resolveTokenKey 解析加密密钥。
+// 优先级：环境变量 > 数据库持久化的密钥 > 数据目录派生。
+//
+// 为什么持久化到数据库：早期版本按数据目录绝对路径派生密钥，Docker 部署时
+// 容器重建/挂载路径变化会导致派生结果改变，之前写入的 subsonic_secret 全部
+// 解密失败 → 第三方客户端（音流）token+salt 登录静默失效。持久化到 meta 表后
+// 密钥与路径、容器生命周期解耦。
+func resolveTokenKey(database *sql.DB, dataDir string) tokenKey {
 	if s := os.Getenv(subsonicSecretEnv); s != "" {
 		return deriveKey(s)
 	}
-	// 兜底：基于数据目录绝对路径派生，单实例同目录重启后保持不变。
+	if database != nil {
+		if enc, ok := dbMetaString(database, tokenKeyMetaKey); ok && enc != "" {
+			if raw, err := hexenc.DecodeString(enc); err == nil && len(raw) == 32 {
+				var k tokenKey
+				copy(k[:], raw)
+				return k
+			}
+		}
+	}
+	// 兜底：基于数据目录绝对路径派生（首次启动后写入数据库，之后以数据库为准）。
 	abs, err := filepath.Abs(dataDir)
 	if err != nil {
 		abs = dataDir
 	}
-	return deriveKey("sonrai-local-subsonic-secret:" + abs)
+	k := deriveKey("sonrai-local-subsonic-secret:" + abs)
+	if database != nil {
+		_ = dbSetMeta(database, tokenKeyMetaKey, hexenc.EncodeToString(k[:]))
+	}
+	return k
 }
 
 func deriveKey(s string) tokenKey {
 	return sha256.Sum256([]byte(s))
+}
+
+// dbMetaString / dbSetMeta 直接操作 meta 表（避免 auth → db 的包依赖）。
+func dbMetaString(database *sql.DB, key string) (string, bool) {
+	var v string
+	err := database.QueryRow(`SELECT value FROM meta WHERE key=?`, key).Scan(&v)
+	return v, err == nil
+}
+
+func dbSetMeta(database *sql.DB, key, value string) error {
+	_, err := database.Exec(`INSERT INTO meta(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
 }
 
 // encryptPassword / decryptPassword 用 AES-GCM 加解密 Subsonic token 口令副本。
@@ -114,6 +149,10 @@ func (st *Store) checkSubsonicToken(user *User, token, salt string) bool {
 	}
 	password, err := decryptPassword(st.tokenKey, enc)
 	if err != nil {
+		// 静默失败会让"第三方客户端登录不了"变成无法排查的问题。
+		// 常见原因：密钥变更（环境变量/数据目录变化）导致存量凭据解密失败。
+		st.log.Warn("Subsonic token 凭据解密失败（密钥可能已变更，需重新保存密码以刷新凭据）",
+			"user", user.Username, "err", err)
 		return false
 	}
 	return subtleCompare(subsonicToken(password, salt), token)
@@ -171,6 +210,26 @@ func (st *Store) BackfillSubsonicSecret(username, password string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// RefreshSubsonicSecret 用当前密钥重写用户的加密口令副本。
+// 用于密钥变更（如容器迁移、数据目录改变）导致存量凭据解密失败时，
+// 用户验证旧密码后自助修复，无需管理员改密码或改环境变量。
+func (st *Store) RefreshSubsonicSecret(username, password string) error {
+	u, err := st.GetUserByUsername(username)
+	if err != nil {
+		return fmt.Errorf("用户 %s 不存在", username)
+	}
+	ok, err := VerifyPassword(password, st.passwordHash(u.ID))
+	if err != nil || !ok {
+		return errors.New("密码不正确")
+	}
+	enc, err := encryptPassword(st.tokenKey, password)
+	if err != nil {
+		return err
+	}
+	_, err = st.db.Exec(`UPDATE users SET subsonic_secret=? WHERE id=?`, enc, u.ID)
+	return err
 }
 
 // HasSubsonicSecret 判断用户是否已有 token+salt 凭据副本。

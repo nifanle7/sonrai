@@ -47,13 +47,17 @@ async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  setupStatus: () => req<{ initialized: boolean; libraries: Library[] | null }>('/api/v1/setup/status'),
+  setupStatus: () => req<{ initialized: boolean; libraries: Library[] | null }>('/api/v1/setup/status', { cache: 'no-store' }),
   setup: (body: unknown) => req<{ user: User; libraries: Library[] }>('/api/v1/setup', { method: 'POST', body: JSON.stringify(body) }),
   login: (username: string, password: string, device: string) => req<User>('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password, device }) }),
   logout: () => req('/api/v1/auth/logout', { method: 'POST' }),
   me: () => req<User>('/api/v1/me'),
   patchMe: (body: Record<string, unknown>) => req<User>('/api/v1/me', { method: 'PATCH', body: JSON.stringify(body) }),
   apiKeys: () => req<{ id: number; name: string; prefix: string; createdAt: number; lastUsedAt: number | null }[]>('/api/v1/me/api-keys'),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    req<{ status: string }>('/api/v1/me/password', { method: 'POST', body: JSON.stringify({ oldPassword, newPassword }) }),
+  refreshSubsonicCredentials: (password: string) =>
+    req<{ status: string }>('/api/v1/me/subsonic-credentials', { method: 'POST', body: JSON.stringify({ password }) }),
   createApiKey: (name: string) => req<{ key: string; name: string }>('/api/v1/me/api-keys', { method: 'POST', body: JSON.stringify({ name }) }),
   revokeApiKey: (id: number) => req(`/api/v1/me/api-keys/${id}`, { method: 'DELETE' }),
 
