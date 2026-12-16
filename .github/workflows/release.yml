@@ -141,7 +141,7 @@ jobs:
             if docker manifest inspect "$ref" >/dev/null 2>&1; then
               echo "OK  $ref"
             else
-              echo "FAIL $ref"; RC=1
+              echo "::error title=GHCR 镜像不可达::$ref 拉取失败，发布无效"; RC=1
             fi
           done
           if [ "${{ steps.dockerhub.conclusion }}" = "success" ]; then
@@ -150,14 +150,15 @@ jobs:
                 echo "OK  $ref"
               else
                 # Docker Hub 推送成功但镜像不可达，通常是仓库 nifanle7/sonrai 未在
-                # hub.docker.com 创建 —— registry 不会自动建仓库。必须暴露出来，
+                # hub.docker.com 创建 —— registry 不会自动建仓库。必须显式暴露，
                 # 否则用户拉取失败却看不到任何提示。
-                echo "::error title=Docker Hub 镜像不可达::仓库 nifanle7/sonrai 可能尚未在 hub.docker.com 创建；请先创建该仓库再发布。"; RC=1
+                echo "::error title=Docker Hub 镜像不可达::仓库 nifanle7/sonrai 可能尚未在 hub.docker.com 创建；请先创建该仓库再发布。"
               fi
             done
           else
             echo "::warning title=跳过 Docker Hub 校验::Docker Hub 登录失败，本次仅发布 GHCR 镜像"
           fi
+          # GHCR 不可达才阻断发布；Docker Hub 的问题只报错不阻断（GHCR 镜像已可用）
           exit $RC
 
   # ---------- 2) 裸二进制 Release 附件（每个架构 + 校验和） ----------

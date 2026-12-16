@@ -182,6 +182,8 @@ docker run -d --name sonrai --restart unless-stopped \
 >   GHCR 直连通常正常；若你的网络连 GHCR 也慢，可在 NAS 配置镜像加速器，
 >   或改用 Docker Hub 源并配合加速前缀（如 `docker.m.daocloud.io/nifanle7/sonrai:latest`）。
 > - 两者皆不可用时，可下载 Release 的离线 tar 用「导入镜像 / `docker load`」。
+> - 备用方案：若 GHCR 也不通，可用国内公共加速前缀直连 Docker Hub，例如
+>   `docker pull docker.m.daocloud.io/nifanle7/sonrai:latest`（该前缀有白名单，镜像需在允许列表内）。
 > - 常见坑：`/data` 必须是读写挂载；曲库目录需容器可读；NFS/SMB 挂载收不到文件事件时默认每 5 分钟轮询扫描。
 
 ## 日常使用
