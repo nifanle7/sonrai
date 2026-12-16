@@ -13,7 +13,7 @@ import (
 	"sonrai/web"
 )
 
-var Version = "0.3.1"
+var Version = "0.3.2"
 
 func main() {
 	args := os.Args[1:]

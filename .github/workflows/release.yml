@@ -40,11 +40,11 @@ jobs:
       - name: Decide image targets
         id: targets
         run: |
-          if [ "${{ steps.dockerhub.outcome }}" = "success" ]; then
-            echo "images=ghcr.io/nifanle7/sonrai,nifanle7/sonrai" >> "$GITHUB_OUTPUT"
+          # 注意：Action 步骤在 continue-on-error 下 outcome 会保留原始失败值，
+          # 判断是否登录成功必须用 conclusion（已被 continue-on-error 掩盖后的结果）。
+          if [ "${{ steps.dockerhub.conclusion }}" = "success" ]; then
             echo "hub=1" >> "$GITHUB_OUTPUT"
           else
-            echo "images=ghcr.io/nifanle7/sonrai" >> "$GITHUB_OUTPUT"
             echo "hub=0" >> "$GITHUB_OUTPUT"
             echo "::warning title=Docker Hub 登录失败::Secret DOCKERHUB_USERNAME/DOCKERHUB_TOKEN 无效或未配置，本次仅推送 GHCR。检查 Docker Hub PAT 是否已撤销/过期。"
           fi
@@ -83,7 +83,7 @@ jobs:
 
       # Docker Hub 推送独立执行：失败不阻断 GHCR 发布（构建层走缓存，很快）
       - name: Build and push multi-arch image (Docker Hub)
-        if: steps.dockerhub.outcome == 'success'
+        if: steps.dockerhub.conclusion == 'success'
         continue-on-error: true
         uses: docker/build-push-action@v6
         with:
@@ -106,7 +106,7 @@ jobs:
               echo "FAIL $ref"; exit 1
             fi
           done
-          if [ "${{ steps.dockerhub.outcome }}" = "success" ]; then
+          if [ "${{ steps.dockerhub.conclusion }}" = "success" ]; then
             for ref in "nifanle7/sonrai:$VER" "nifanle7/sonrai:latest"; do
               if docker manifest inspect "$ref" >/dev/null 2>&1; then
                 echo "OK  $ref"
