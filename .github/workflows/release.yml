@@ -212,6 +212,8 @@ jobs:
 
             自托管音乐 + 有声书服务器。详见 [README](https://github.com/nifanle7/sonrai#readme)。
 
+            **本次变更**：见 [CHANGELOG.md](https://github.com/nifanle7/sonrai/blob/main/CHANGELOG.md)
+
             **容器镜像（推荐）**
             ```bash
             docker pull nifanle7/sonrai:${{ github.ref_name }}

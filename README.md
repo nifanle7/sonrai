@@ -270,6 +270,10 @@ SONRAI_SUBSONIC_USER=admin SONRAI_SUBSONIC_PASSWORD='你的密码' ./bin/sonrai 
 
 AGPL-3.0。商标与品牌策略另行声明。
 
+## 更新日志
+
+每个版本的变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)。
+
 ## 联系方式
 
 如有问题、建议或需要安装服务，欢迎提 issue、pull request 或者邮件联系 sonrai@uncoverman.com。
