@@ -214,10 +214,10 @@ jobs:
 
             **容器镜像（推荐）**
             ```bash
-            docker pull ghcr.io/nifanle7/sonrai:${{ github.ref_name }}
+            docker pull nifanle7/sonrai:${{ github.ref_name }}
             ```
 
-            同时推送到 latest。支持 linux/amd64、linux/arm64、linux/arm/v7。
+            同时推送到 Docker Hub 与 GHCR（`ghcr.io/nifanle7/sonrai`），并推送 latest 标签。支持 linux/amd64、linux/arm64、linux/arm/v7。
 
             **二进制**：见下方附件（Linux/macOS/Windows），用 `SHA256SUMS.txt` 校验：
             ```bash

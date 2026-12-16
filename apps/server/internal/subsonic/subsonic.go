@@ -32,7 +32,7 @@ import (
 
 const apiVersion = "1.16.1"
 const serverName = "sonrai"
-const serverVersion = "0.3.3"
+const serverVersion = "0.3.4"
 
 type Handler struct {
 	db     *sql.DB

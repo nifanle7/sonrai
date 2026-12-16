@@ -39,7 +39,7 @@ import (
 )
 
 // Version 由构建注入（ldflags）或回退默认。
-var Version = "0.3.3"
+var Version = "0.3.4"
 
 type Server struct {
 	cfg    *config.Config
