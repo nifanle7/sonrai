@@ -186,6 +186,9 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       # npm registry 偶发不可达会让构建在数十秒内失败，重试若干次避免网络抖动阻断发布
+      - name: Verify lock file against official registry
+        run: node scripts/check-lock-registry.mjs
+
       - name: Build web assets
         working-directory: apps/web
         run: |

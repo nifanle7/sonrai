@@ -27,6 +27,9 @@ jobs:
 
       # npm registry 与 Docker Hub 偶发不可达会让构建在数十秒内失败。
       # 这里重试若干次，避免网络抖动直接判定发布失败。
+      - name: Verify lock file against official registry
+        run: node scripts/check-lock-registry.mjs
+
       - name: Web build (typecheck + vite)
         working-directory: apps/web
         run: |
