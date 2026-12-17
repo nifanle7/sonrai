@@ -214,11 +214,6 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
       </section>}
 
       {tab === 'common' && <section className="shelf">
-        <h3>修改密码</h3>
-        <PasswordPanel />
-      </section>}
-
-      {tab === 'common' && <section className="shelf">
         <h3>API 密钥（USR-02）</h3>
         <ApiKeysPanel />
       </section>}
@@ -303,7 +298,11 @@ function ApiKeysPanel() {
   }
   return (
     <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
-      <p className="page-sub" style={{ margin: 0 }}>API Key 用于 Subsonic 客户端或脚本访问；请妥善保存，创建后只显示一次。</p>
+      <p className="page-sub" style={{ margin: 0, lineHeight: 1.7 }}>
+        API Key 可替代账号密码，用于支持 Subsonic / OpenSubsonic 协议的客户端或脚本。
+        在客户端的「密码 / 令牌」栏可直接填写此 Key，也可用 <code>?apiKey=&lt;key&gt;</code> 参数。
+        请妥善保存，创建后只显示一次。
+      </p>
       <div style={{ display: 'flex', gap: 8 }}>
         <input className="inp" placeholder="密钥名称，如「手机 Subsonic」" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="btn primary apikey-create" disabled={busy || !name.trim()} onClick={() => void create()}>{busy ? '创建中…' : '创建'}</button>
@@ -325,72 +324,6 @@ function ApiKeysPanel() {
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-// 修改密码（USR-04）：自助改密并刷新 Subsonic token+salt 凭据副本，
-// 使音流等第三方客户端可用新密码直接登录；也提供"修复第三方客户端登录"按钮
-// （密钥变更导致存量凭据失效时，无需管理员介入）。
-function PasswordPanel() {
-  const [oldPwd, setOldPwd] = useState('')
-  const [newPwd, setNewPwd] = useState('')
-  const [confirmPwd, setConfirmPwd] = useState('')
-  const [fixPwd, setFixPwd] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
-  const [err, setErr] = useState('')
-
-  const submit = async () => {
-    setErr(''); setMsg('')
-    if (newPwd.length < 8) { setErr('新密码至少 8 位'); return }
-    if (newPwd !== confirmPwd) { setErr('两次输入的新密码不一致'); return }
-    setBusy(true)
-    try {
-      await api.changePassword(oldPwd, newPwd)
-      setOldPwd(''); setNewPwd(''); setConfirmPwd('')
-      setMsg('密码已修改，音流等第三方客户端请使用新密码重新登录')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : '修改失败')
-    } finally { setBusy(false) }
-  }
-
-  const refreshCreds = async () => {
-    setErr(''); setMsg('')
-    setBusy(true)
-    try {
-      await api.refreshSubsonicCredentials(fixPwd)
-      setFixPwd('')
-      setMsg('已修复第三方客户端登录凭据，音流现在可以用账号密码登录了')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : '修复失败')
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
-      <p className="page-sub" style={{ margin: 0 }}>
-        修改密码后，音流等第三方客户端需用新密码重新登录（服务端会同步刷新其登录凭据）。
-      </p>
-      <input className="inp" type="password" placeholder="当前密码" value={oldPwd} onChange={(e) => setOldPwd(e.target.value)} />
-      <input className="inp" type="password" placeholder="新密码（至少 8 位）" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} />
-      <input className="inp" type="password" placeholder="确认新密码" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} />
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn primary" disabled={busy || !oldPwd || !newPwd} onClick={() => void submit()}>{busy ? '提交中…' : '修改密码'}</button>
-      </div>
-      {msg && <p className="page-sub" style={{ color: 'var(--ok, #3fb950)' }}>{msg}</p>}
-      {err && <p className="page-sub" style={{ color: 'var(--danger, #f85149)' }}>{err}</p>}
-
-      <details style={{ marginTop: 8 }}>
-        <summary className="page-sub" style={{ cursor: 'pointer' }}>第三方客户端无法登录？</summary>
-        <p className="page-sub" style={{ margin: '8px 0' }}>
-          若服务端曾更换部署目录或密钥，旧的登录凭据会失效。输入当前密码即可一键修复。
-        </p>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input className="inp" type="password" placeholder="当前密码" value={fixPwd} onChange={(e) => setFixPwd(e.target.value)} />
-          <button className="btn" disabled={busy || !fixPwd} onClick={() => void refreshCreds()}>修复登录</button>
-        </div>
-      </details>
     </div>
   )
 }

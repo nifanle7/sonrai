@@ -42,7 +42,7 @@ main.content { grid-row: 1; overflow-y: auto; scroll-behavior: smooth; padding: 
 /* 宽屏内容约束：≥1400px 时主内容居中、网格列数封顶，避免卡片过大、视线过散 */
 @media (min-width: 1400px) { main.content > * { max-width: var(--content-max); margin-left: auto; margin-right: auto; } }
 /* 超宽屏列数封顶 8 列，卡片不再无限变大 */
-@media (min-width: 1900px) { .grid, .daily-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@media (min-width: 1900px) { .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); margin: var(--sp-4) 0 var(--sp-5); }
 .page-head h2 { font-size: 30px; margin: 0; letter-spacing: 0.3px; }
 .page-sub { color: var(--text-2); font-size: 14px; }
@@ -731,6 +731,17 @@ kbd { background: var(--bg-2); border: 1px solid var(--bg-3); border-bottom-widt
 .heart-btn.is-active { color: var(--heart); }
 .heart-btn.compact { width: 38px; height: 38px; }
 
+/* 心动模式按钮（心电图脉冲 + 文字胶囊；与纯红心收藏按钮明显区分） */
+.heartbeat-btn { display: inline-flex; align-items: center; gap: 6px; height: var(--tap-min); padding: 0 13px;
+  border-radius: 999px; color: var(--accent-2); background: color-mix(in srgb, var(--accent) 12%, var(--bg-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--bg-2)); flex: none; font-size: 13px; font-weight: 700; }
+.heartbeat-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, var(--bg-1)); }
+.heartbeat-btn.is-active { color: #fff; background: var(--accent); border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
+.heartbeat-btn.is-active svg { animation: heartbeat-pulse 1.1s ease-in-out infinite; }
+@keyframes heartbeat-pulse { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } 30% { transform: scale(1); } 45% { transform: scale(1.18); } }
+.heartbeat-btn.compact { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 10px; }
+
 /* 播放模式按钮 */
 .play-modes { position: relative; }
 
@@ -904,21 +915,23 @@ kbd { background: var(--bg-2); border: 1px solid var(--bg-3); border-bottom-widt
 .chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-top: 6px; }
 .chart-unit { font-size: 11px; color: var(--text-3); margin-top: 4px; }
 
-/* 首页：今日推荐 / 私人 FM */
+/* 首页：今日推荐（多列紧凑曲目列表）/ 私人 FM */
 .daily-mix { border-color: color-mix(in srgb, var(--accent) 30%, var(--bg-2)); }
-.daily-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
-@media (min-width: 1200px) { .daily-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-@media (min-width: 1600px) { .daily-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-.daily-item { display: grid; gap: 4px; text-align: left; padding: 8px; border-radius: var(--r-md); background: var(--bg-1); }
-.daily-item:hover { background: var(--bg-2); }
-.daily-item img, .daily-item .daily-cover { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-sm); background: var(--grad-cover); }
-.daily-item .artwork-ph.daily-cover { display: grid; place-items: center; }
-.daily-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daily-track-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 12px; }
+@media (min-width: 1200px) { .daily-track-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .daily-track-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.daily-track { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-md); text-align: left; min-width: 0; }
+.daily-track:hover { background: var(--bg-2); }
+.daily-track-idx { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); width: 20px; flex: none; }
+.daily-track-cover { width: 42px; height: 42px; border-radius: 6px; flex: none; }
+.daily-track-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.daily-track-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .fm-card { display: grid; gap: 6px; justify-items: start; padding: 18px; border-radius: var(--r-lg);
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 20%, var(--bg-1)), var(--bg-1));
   border: 1px solid var(--bg-2); text-align: left; }
 .fm-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.fm-card.is-active { border-color: var(--heart); background: linear-gradient(135deg, color-mix(in srgb, var(--heart) 28%, var(--bg-1)), var(--bg-1)); }
 .fm-card b { font-size: 15px; }
 
 /* 首页书乐分区 tab */
@@ -950,7 +963,6 @@ kbd { background: var(--bg-2); border: 1px solid var(--bg-3); border-bottom-widt
 .artwork-ph svg { width: 24%; height: 24%; min-width: 16px; min-height: 16px; max-width: 56px; max-height: 56px; }
 /* 卡片封面（最近加入/新专辑/常听专辑/新书上架/系列上架）占位与最近播放模块保持一致：grid 居中 */
 .card .cover.artwork-ph { display: grid; place-items: center; }
-.daily-item .daily-cover, .daily-item .daily-cover.artwork-ph { width: 100%; aspect-ratio: 1; border-radius: var(--r-sm); object-fit: cover; }
 .vinyl-record-label .vinyl-label-img, .vinyl-record-label .vinyl-label-img.artwork-ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .vinyl-record-label .artwork-ph svg { width: 46%; height: 46%; max-width: 28px; max-height: 28px; }
 

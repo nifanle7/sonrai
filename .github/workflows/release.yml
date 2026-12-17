@@ -90,7 +90,7 @@ jobs:
           for i in 1 2 3; do
             echo "=== push to GHCR 第 $i 次尝试 ==="
             if docker buildx build \
-                --platform linux/amd64,linux/arm64,linux/arm/v7 \
+                --platform linux/amd64,linux/arm64 \
                 --push \
                 "${TAG_ARGS[@]}" \
                 "${LABEL_ARGS[@]}" \
@@ -121,7 +121,7 @@ jobs:
           for i in 1 2 3; do
             echo "=== push to Docker Hub 第 $i 次尝试 ==="
             if docker buildx build \
-                --platform linux/amd64,linux/arm64,linux/arm/v7 \
+                --platform linux/amd64,linux/arm64 \
                 --push \
                 "${TAG_ARGS[@]}" \
                 "${LABEL_ARGS[@]}" \
@@ -171,9 +171,6 @@ jobs:
             goarch: amd64
           - goos: linux
             goarch: arm64
-          - goos: linux
-            goarch: arm
-            goarm: '7'
           - goos: darwin
             goarch: amd64
           - goos: darwin
@@ -222,7 +219,6 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          GOARM: ${{ matrix.goarm }}
           CGO_ENABLED: '0'
         run: |
           ext=""
@@ -279,7 +275,7 @@ jobs:
             # docker pull nifanle7/sonrai:${{ github.ref_name }}
             ```
 
-            同时推送到 Docker Hub 与 GHCR，并推送 latest 标签。支持 linux/amd64、linux/arm64、linux/arm/v7。
+            同时推送到 Docker Hub 与 GHCR，并推送 latest 标签。支持 linux/amd64、linux/arm64。
 
             **二进制**：见下方附件（Linux/macOS/Windows），用 `SHA256SUMS.txt` 校验：
             ```bash

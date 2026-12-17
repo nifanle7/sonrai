@@ -10,6 +10,7 @@ import Artwork from './Artwork'
 import PlayModes from './PlayModes'
 import AddToPlaylist from './AddToPlaylist'
 import HeartButton from './HeartButton'
+import HeartbeatButton from './HeartbeatButton'
 import PlaybackError from './PlaybackError'
 import { loadPlayerStyle, savePlayerStyle, PLAYER_STYLES, type PlayerStyle } from './playerStyles'
 
@@ -246,6 +247,7 @@ export default function FullScreenPlayer() {
             )}
           </div>
           <div className="fls-wing right">
+            {!book && <HeartbeatButton />}
             <PlayModes />
             <span className="volume-wrap fls-volume">
               <button className="pbtn" onClick={() => st.setVolume(st.volume > 0 ? 0 : 1)} aria-label="静音"><Icon name="volume" size={18} /></button>

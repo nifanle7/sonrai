@@ -1,7 +1,7 @@
 # Sonrai · 开发/构建入口
 GO       ?= go
 NPM      ?= npm
-VERSION  ?= 0.3.6
+VERSION  ?= 0.3.7
 LDFLAGS  := -s -w -X main.Version=$(VERSION)
 
 .PHONY: all web server build run dev dev-fresh stop dev-web docker docker-run multiarch clean check-contrast test smoke
@@ -41,8 +41,8 @@ IMAGE ?= nifanle7/sonrai
 docker:                   ## 当前架构镜像
 	docker build -t $(IMAGE):$(VERSION) -t $(IMAGE):latest .
 
-multiarch:                ## 三架构镜像（DEP-01，需 buildx）
-	docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 \
+multiarch:                ## 双架构镜像（amd64 / arm64，需 buildx）
+	docker buildx build --platform linux/amd64,linux/arm64 \
 	  -t $(IMAGE):$(VERSION) -t $(IMAGE):latest --push .
 
 check-contrast:          ## VIS-02③：主题 WCAG AA 对比度门禁

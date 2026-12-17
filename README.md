@@ -1,6 +1,6 @@
 # Sonrai
 
-> 自托管音乐 + 有声书服务器与流媒体服务 —— 跑在你自己硬件上的 Apple Music + Audible。
+> 自托管音乐 + 有声书流媒体服务 —— 跑在自己硬件上的 Apple Music + Audible，为车机浏览器专门优化。
 
 零云依赖、单容器、单数据卷。默认只读你的媒体文件。
 
@@ -72,7 +72,7 @@ docker compose up -d
 ```yaml
 services:
   sonrai:
-    image: ghcr.io/nifanle7/sonrai:latest   # 多架构：amd64 / arm64 / armv7
+    image: ghcr.io/nifanle7/sonrai:latest   # 多架构：amd64 / arm64
     container_name: sonrai
     restart: unless-stopped
     ports:
@@ -176,7 +176,7 @@ docker run -d --name sonrai --restart unless-stopped \
 
 **完成后**：浏览器打开 `http://<NAS_IP>:4535`，创建管理员即可开始；已挂载的 `/music`、`/books` 会自动识别并扫描（无需手动填写路径）。
 
-> - 镜像同时发布在 GHCR (`ghcr.io/nifanle7/sonrai`) 与 Docker Hub (`nifanle7/sonrai`)，支持 amd64 / arm64 / armv7，拉取时自动匹配架构。
+> - 镜像同时发布在 GHCR (`ghcr.io/nifanle7/sonrai`) 与 Docker Hub (`nifanle7/sonrai`)，支持 amd64 / arm64，拉取时自动匹配架构。
 > - **国内默认用 GHCR**：Docker Hub 官方源 `registry-1.docker.io` 在中国大陆可达性很差，
 >   直连常出现 `Client.Timeout exceeded while waiting for headers`。
 >   GHCR 直连通常正常；若你的网络连 GHCR 也慢，可在 NAS 配置镜像加速器，
@@ -216,7 +216,7 @@ sonrai import --from audiobookshelf <目录>   # 从 Audiobookshelf 迁移
 | 轮询降级 | `SONRAI_SCAN_POLL_INTERVAL` | `5m` | NFS/SMB 收不到事件时 |
 | 文件监听 | `SONRAI_WATCH_ENABLED` | `true` | |
 | 转码并发 | `SONRAI_TRANSCODE_MAX_CONCURRENCY` | `2` | |
-| FFmpeg / FFprobe | `SONRAI_FFMPEG_PATH` / `SONRAI_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | 镜像已内置 |
+| FFmpeg / FFprobe | `SONRAI_FFMPEG_PATH` / `SONRAI_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | 镜像已内置（静态二进制，含 MP3/Opus/AAC/FLAC 编码与倍速/章节能力） |
 | 元数据富化 | `SONRAI_ENRICH_ENABLED` | `false` | 默认零外呼 |
 
 完整配置见 `apps/server/internal/config/config.go` 与 `deploy/.env.example`。
@@ -235,7 +235,7 @@ make build        # 前端 → 内嵌 → 后端单二进制（bin/sonrai）
 make dev-web      # 前端热更新（:5173 代理到 :4535 后端）
 make run          # 本机跑（数据目录 ./data）
 make docker       # 当前架构镜像
-make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
+make multiarch    # linux/amd64,arm64（需 buildx）
 ```
 
 测试曲库：`fixture/make-fixture.sh` 生成，`fixture/smoke.sh` 冒烟测试。
@@ -244,21 +244,21 @@ make multiarch    # linux/amd64,arm64,arm/v7（需 buildx）
 ## 常见问题
 
 **Q：必须挂两个目录（音乐 + 有声书）吗？**
-不用。只挂音乐或只挂有声书都能开箱运行，首启向导会自动识别已挂载的目录；未挂载的目录可稍后在设置里添加。
+不用。只挂音乐或只挂有声书都能开箱运行，首启向导会自动识别已挂载的目录；未挂载的目录可在设置里添加。
 
 **Q：`.aax` / Audible 加密书能听吗？**
-不能，这是刻意的安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
+不能，这是安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
 
 **Q：第三方客户端登录为什么失败？**
 Sonrai 支持 Subsonic 的 `token+salt`（md5(password+salt)）登录，音流等标准客户端可直接用账号密码连接。
 
 实现说明：主口令仍以 argon2id 单向散列保存；token+salt 校验使用单独保存的一份 AES-GCM 加密口令副本。加密密钥优先级：`SONRAI_SUBSONIC_SECRET` 环境变量 > 数据库 `meta` 表持久化（自动生成，重启/换部署目录不变）。新用户、修改密码时自动写入该副本。
 
-**改密码请走设置页**（设置 → 修改密码），改完音流等客户端用新密码即可登录，服务端会同步刷新其登录凭据，无需改 docker compose。
+**改密码请点击左上角用户头像 →「修改密码」**，改完用密码登录的客户端需用新密码重新登录，服务端会同步刷新其登录凭据，无需改 docker compose。
 
-如果第三方客户端突然登不上（曾更换部署目录或密钥），在设置页「第三方客户端无法登录？」里输入当前密码点「修复登录」即可自助修复。也可用 API Key 登录：设置页生成 API Key，客户端填 `?apiKey=xxx`（OpenSubsonic 标准，不带用户名）或 `t=<key>`。
+如果第三方客户端突然登不上（曾更换部署目录或密钥），在同一个弹窗的「客户端无法用密码登录？」里输入当前密码点「刷新凭据」即可自助修复。登录凭据可用**账号密码**（客户端用 `u` + `t=md5(密码+盐)` + `s` 的 token+salt 方式，密码本身不会明文传输），也可用**个人 API Key**：设置页生成后填在客户端的「密码 / 令牌」栏，或直接用 `?apiKey=<key>` 参数（OpenSubsonic 标准，不带用户名）。
 
-**音流（Musiver）兼容性**：默认不发送 `f=json` 且按 XML/XSD 解析，sonrai 的 Subsonic 层已按规范支持：缺省返回 XML（属性式 `<subsonic-response status="ok">`）、`getAlbum` 的 song 嵌套在 album 内、`duration` 为整数秒、`getOpenSubsonicExtensions` 免认证、歌词用 `getLyricsBySongId`（`lyricsList/structuredLyrics` 结构）与经典 `getLyrics`、stream 支持 `timeOffset`（transcodeOffset 扩展）及 `estimateContentLength` 预估长度。歌单、流派（`getGenres`/`getSongsByGenre`/`getTopSongs`）、收藏评分（`star`/`unstar`/`setRating`）端点均已实现。
+**Subsonic / OpenSubsonic 客户端兼容性**：协议实现严格遵循规范——缺省返回 XML（属性式 `<subsonic-response status="ok">`）、`f=json` 返回 JSON；`getAlbum` 的 song 嵌套在 album 内、`duration` 为整数秒；`getOpenSubsonicExtensions` 免认证；歌词提供 `getLyricsBySongId`（`lyricsList/structuredLyrics` 结构）与经典 `getLyrics`；stream 支持 `timeOffset`（transcodeOffset 扩展）及 `estimateContentLength` 预估长度；歌单、流派（`getGenres`/`getSongsByGenre`/`getTopSongs`）、收藏评分（`star`/`unstar`/`setRating`）端点齐全。已验证音流（Musiver）、Symfonium、DSub 等客户端。
 
 **回归验证**：`make smoke` 跑 Subsonic 全端点冒烟（临时库+真实路由）；`make test` 跑全部 Go 测试。
 

@@ -34,6 +34,10 @@ let skipMinSec = 3
 let carLyricsItemId = 0                  // 歌词对应的曲目 id
 let carLyricTitle = ''                   // 当前推送到 mediaSession.title 的歌词行
 let carLyricStartAt = 0                  // 车机歌词推送起始时间（前 5 秒显示歌名）
+// 心动模式：红心原曲 + 相似曲交替的无限队列（红心池在开启时拉取一次，续池时轮转）
+let heartbeatFavs: MediaItem[] = []
+let heartbeatCursor = 0
+let heartbeatStarting = false // playQueue 由心动模式内部调用时，勿清除心跳标记
 
 // 由 App 在加载用户/设置变更后同步默认倍速（不触发持久化，仅影响后续打开的书）。
 export function syncUserPrefs(prefs: { bookDefaultRate?: number }): void {
@@ -72,6 +76,7 @@ export interface PlayerState {
   shuffleOrder: number[]   // 打乱后的队列索引顺序（shuffle 开启时有效）
   repeat: 'off' | 'all' | 'one'
   radioNonce?: string
+  heartbeatActive: boolean   // 心动模式：红心原曲与相似曲交替播放
 
   init: () => Promise<void>
   playCollection: (c: Collection, fromId?: number, playBook?: boolean) => Promise<void>
@@ -80,6 +85,8 @@ export interface PlayerState {
   refillQueue: () => Promise<boolean>
   startRadio: (seed: RadioSeed, refresh?: boolean) => Promise<void>
   radioSeed: RadioSeed | null
+  startHeartbeat: () => Promise<void>
+  stopHeartbeat: () => void
   toggle: () => Promise<void>
   nextTrack: () => Promise<void>
   prevTrack: () => Promise<void>
@@ -255,6 +262,39 @@ function shuffledIndices(len: number, current: number): number[] {
   return arr
 }
 
+// 心动模式：把「红心原曲」和「相似曲」交替排成一段队列，强调发现性。
+// 每首红心曲轮转作锚点，配一种发现策略（轮换）：
+//   pass 0 同艺术家（熟悉）、pass 1 同流派跨艺术家（发现）、pass 2 全局惊喜（探索）；
+// 这样既保留"自己加过心的歌"，又能持续推荐没听过的相似/跨界曲目。
+// nonce 留空让服务端每次换一批，续池时不会重复上一批。
+async function buildHeartbeatBatch(favs: MediaItem[], count: number, exclude: Set<number>): Promise<MediaItem[]> {
+  if (!favs.length) return []
+  const out: MediaItem[] = []
+  const seen = new Set(exclude)
+  const maxPass = 3
+  for (let n = 0; n < count && heartbeatCursor < favs.length * maxPass; n++) {
+    const anchorIdx = heartbeatCursor % favs.length
+    const pass = Math.floor(heartbeatCursor / favs.length) % maxPass
+    const fav = favs[anchorIdx]
+    heartbeatCursor++
+    // 红心原曲（排除已在队列里的）
+    if (!seen.has(fav.id)) { out.push(fav); seen.add(fav.id); if (out.length >= count) break }
+    // 按当前策略取相似曲（服务端已排除种子本身）
+    let seed: RadioSeed | null = null
+    if (pass === 0 && fav.artist) seed = { artist: fav.artist }
+    else if (pass === 1 && fav.genres?.length) seed = { genre: fav.genres[0] }
+    else if (pass === 2) seed = {} // 全局热门 + 随机，发现性最强
+    if (!seed) continue
+    const r = await api.radio(seed, undefined, 8).catch(() => null)
+    const sim = (r?.items || []).filter((i) => !seen.has(i.id)) as MediaItem[]
+    for (const s of sim) {
+      if (out.length >= count) break
+      out.push(s); seen.add(s.id)
+    }
+  }
+  return out
+}
+
 export const usePlayer = create<PlayerState>((set, get) => ({
   ready: false,
   contentType: 'music',
@@ -266,15 +306,37 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   expanded: false, theater: false, error: null,
   shuffle: false, shuffleOrder: [], repeat: 'off',
   radioSeed: null,
+  heartbeatActive: false,
 
   // 电台：种子 → 无限队列（PLA-04 队列语义；仅音乐 ABD-11；队列尾部自动续池 BRS-08）
   startRadio: async (seed, refresh) => {
+    heartbeatFavs = []; heartbeatCursor = 0
+    set({ heartbeatActive: false })
     set({ radioSeed: seed, book: null, contentType: 'music' })
     const res = await api.radio(seed, refresh ? undefined : get().radioNonce || undefined, 80)
     const items = res.items || []
     if (!items.length) { set({ error: '电台暂时没有内容' }); return }
     set({ radioNonce: res.nonce })
     get().playQueue(items, 0)
+  },
+
+  // 心动模式：拉红心池，红心原曲 + 同艺术家相似曲交替播放，队列尾部自动续池。
+  startHeartbeat: async () => {
+    if (get().heartbeatActive) { get().stopHeartbeat(); return }
+    const favs = (await api.myFavoriteItems(200).catch(() => [])) as MediaItem[]
+    const music = favs.filter((i) => !i.protected)
+    if (!music.length) { set({ error: '还没有红心歌曲，先点几颗心吧' }); return }
+    heartbeatFavs = music; heartbeatCursor = 0
+    const batch = await buildHeartbeatBatch(music, 20, new Set())
+    if (!batch.length) { set({ error: '心动模式暂时没有可播放的歌曲' }); return }
+    set({ radioSeed: null, heartbeatActive: true, shuffle: false, repeat: 'off' })
+    heartbeatStarting = true
+    get().playQueue(batch, 0)
+    heartbeatStarting = false
+  },
+  stopHeartbeat: () => {
+    heartbeatFavs = []; heartbeatCursor = 0
+    set({ heartbeatActive: false })
   },
 
   init: async () => {
@@ -326,6 +388,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   playCollection: async (c, fromId, playBook) => {
+    heartbeatFavs = []; heartbeatCursor = 0
+    if (get().heartbeatActive) set({ heartbeatActive: false })
     const full = await api.collection(c.id)
     const isBook = full.contentType === 'audiobook' && playBook !== false
     set({ book: isBook ? full : null, chapters: full.chapters || [], items: full.items || [],
@@ -355,6 +419,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   playQueue: (items, index) => {
+    if (!heartbeatStarting && get().heartbeatActive) { heartbeatFavs = []; heartbeatCursor = 0; set({ heartbeatActive: false }) }
     const q = items.map((i) => ({ mediaItemId: i.id, collectionId: i.collectionId, contentType: i.contentType, title: i.title, artist: i.artist, durationSec: i.durationSec }))
     set({ queue: q, queueIndex: index, book: null, contentType: 'music' })
     stopSilenceWatch() // 音乐不做静音跳过（ABD-08 仅听书）
@@ -391,6 +456,14 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (st.contentType === 'audiobook') return false
     // 排除队列里已有的曲目，避免连续重复
     const exclude = new Set(st.queue.map((q) => q.mediaItemId))
+    // 心动模式：续相似曲批次，保持「红心 + 相似」交替
+    if (st.heartbeatActive && heartbeatFavs.length) {
+      const more = await buildHeartbeatBatch(heartbeatFavs, 20, exclude)
+      if (!more.length) return false
+      const q = [...st.queue, ...more.map((i) => ({ mediaItemId: i.id, collectionId: i.collectionId, contentType: i.contentType, title: i.title, artist: i.artist, durationSec: i.durationSec }))]
+      set({ queue: q })
+      return true
+    }
     const r = await api.radio({}, undefined, 50).catch(() => null)
     const more = ((r?.items || []) as MediaItem[]).filter((i) => !exclude.has(i.id))
     if (!more.length) return false
@@ -672,7 +745,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const a = ensureAudio()
     a.pause()
     stopBackgroundTimers()
-    set({ queue: [], queueIndex: -1, currentItem: null, playing: false, positionSec: 0 })
+    heartbeatFavs = []; heartbeatCursor = 0
+    set({ queue: [], queueIndex: -1, currentItem: null, playing: false, positionSec: 0, heartbeatActive: false })
     persist(get())
   },
   queueReorder: (from, to) => {
@@ -689,7 +763,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     set({ queue: q, queueIndex: qi })
     persist(get())
   },
-  stop: () => { ensureAudio().pause(); expectedSrc = ''; ensureAudio().src = ''; set({ playing: false, currentItem: null, book: null, positionSec: 0 }) },
+  stop: () => { ensureAudio().pause(); expectedSrc = ''; ensureAudio().src = ''; heartbeatFavs = []; heartbeatCursor = 0; set({ playing: false, currentItem: null, book: null, positionSec: 0, heartbeatActive: false }) },
 }))
 
 // ---------- 内部：音频加载与定位 ----------
@@ -1232,4 +1306,3 @@ window.addEventListener('pagehide', () => {
     navigator.sendBeacon(`/api/v1/me/progress/${st.book.id}`, blob)
   }
 })
-

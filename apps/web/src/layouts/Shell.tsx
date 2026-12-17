@@ -16,13 +16,16 @@ import Favorites from '../views/Favorites'
 import Progress from '../views/Progress'
 import Groups from '../views/Groups'
 import FullscreenToggle from '../components/FullscreenToggle'
+import PasswordDialog from '../components/PasswordDialog'
 import Icon, { type IconName } from '../components/Icon'
 import { navPrefs, NAV_CHANGE_EVENT, NAV_ITEMS } from '../navPrefs'
 
-export default function Shell({ user, onLogout, onUser, onCarMode }: { user: User; onLogout: () => void; onUser: (u: User) => void; onCarMode?: () => void }) {
+export default function Shell({ user, onLogout, onUser }: { user: User; onLogout: () => void; onUser: (u: User) => void }) {
   const { view, arg } = useHashRoute()
   const [navOpen, setNavOpen] = useState(false)
   const [navVer, setNavVer] = useState(0)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [pwdOpen, setPwdOpen] = useState(false)
   const expanded = usePlayer((s) => s.expanded)
   const contentType = usePlayer((s) => s.contentType)
 
@@ -106,13 +109,32 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
           )
         })}
         <div className="nav-sep">布局</div>
-        {onCarMode && <button className="nav-item" onClick={onCarMode}><Icon name="car" size={19} />车机模式</button>}
         <FullscreenToggle />
         <footer>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="avatar" aria-hidden><Icon name="user" size={16} /></span>
-            <span style={{ flex: 1 }}>{user.name || user.username}</span>
-            <button className="pbtn" onClick={onLogout} title="登出" aria-label="登出"><Icon name="logout" size={16} /></button>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button className="user-menu-trigger" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 4, borderRadius: 8, textAlign: 'left' }}
+              onClick={() => setUserMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={userMenuOpen} aria-label="账号菜单">
+              <span className="avatar" aria-hidden><Icon name="user" size={16} /></span>
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name || user.username}</span>
+              <Icon name="down" size={14} />
+            </button>
+            {userMenuOpen && <>
+              <div style={{ position: 'fixed', inset: 0, zIndex: 60 }} onClick={() => setUserMenuOpen(false)} />
+              <div role="menu" style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 8px)', zIndex: 61,
+                background: 'var(--bg-2)', border: '1px solid var(--line)', borderRadius: 12, padding: 6,
+                boxShadow: '0 12px 32px rgba(0,0,0,.35)' }}>
+                <button role="menuitem" style={menuItemStyle} onClick={() => { setUserMenuOpen(false); setPwdOpen(true) }}>
+                  <Icon name="edit" size={16} /> 修改密码
+                </button>
+                <button role="menuitem" style={menuItemStyle} onClick={() => { setUserMenuOpen(false); location.hash = '#/settings' }}>
+                  <Icon name="settings" size={16} /> 设置
+                </button>
+                <div style={{ height: 1, background: 'var(--line)', margin: '4px 2px' }} />
+                <button role="menuitem" style={menuItemStyle} onClick={() => { setUserMenuOpen(false); onLogout() }}>
+                  <Icon name="logout" size={16} /> 退出登录
+                </button>
+              </div>
+            </>}
           </div>
         </footer>
       </nav>
@@ -142,8 +164,15 @@ export default function Shell({ user, onLogout, onUser, onCarMode }: { user: Use
       </nav>
       <PlayerBar />
       {expanded && <FullScreenPlayer />}
+      {pwdOpen && <PasswordDialog onClose={() => setPwdOpen(false)} />}
     </div>
   )
+}
+
+const menuItemStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px',
+  background: 'none', border: 0, borderRadius: 8, color: 'inherit', cursor: 'pointer',
+  fontSize: 14, textAlign: 'left',
 }
 
 // 兼容旧 import 路径：音量/倍速提示统一走 feedback.ts 的 Toast

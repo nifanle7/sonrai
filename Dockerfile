@@ -1,4 +1,4 @@
-# Sonrai · 多架构镜像（DEP-01：amd64 / arm64 / armv7）
+# Sonrai · 多架构镜像（DEP-01：amd64 / arm64）
 # 纯 Go + CGO 关闭：modernc.org/sqlite 无需交叉工具链。
 
 # ---------- 1) 前端 ----------
@@ -21,20 +21,49 @@ RUN go env -w GOPROXY=${GO_PROXY} && go mod download
 COPY apps/server/ ./
 COPY --from=web /src/apps/web/dist ./web/dist
 
-ARG TARGETOS TARGETARCH TARGETVARIANT
-ARG VERSION=0.3.6
-# GOARM 由 TARGETVARIANT 推导（arm/v7 → 7）
+ARG TARGETOS TARGETARCH
+ARG VERSION=0.3.7
 RUN export CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    && case "$TARGETARCH$TARGETVARIANT" in armv7) export GOARM=7;; esac \
     && go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
        -o /out/sonrai ./cmd/sonrai
+
+# ---------- 2.5) 静态 FFmpeg / FFprobe（DEP-03）----------
+# 用现成的 musl 静态二进制替代 apk ffmpeg（约 130MB → 约 60MB/架构）。
+# 来源：shaka-project/static-ffmpeg-binaries n7.1-2，Alpine 构建、完全静态；
+# 含 Sonrai 所需的全部能力：libmp3lame / libopus / aac / flac / atempo / concat / mjpeg / image2。
+# SHA256 固定：构建时校验，防止供应链篡改。
+FROM --platform=$BUILDPLATFORM alpine:3.20 AS ffmpeg
+ARG TARGETARCH
+WORKDIR /dl
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) \
+        FFMPEG_SHA=c656811eecb083e3e0e8ee706a572fd919d275ba5ab34eb9f4762302afce4270; \
+        FFPROBE_SHA=31c308c383fc0be13c5b8d83e98eb4acca7011f2f79eec8dc57a2a04796255e5; \
+        FFMPEG_FILE=ffmpeg-linux-x64; \
+        FFPROBE_FILE=ffprobe-linux-x64 ;; \
+      arm64) \
+        FFMPEG_SHA=2f0f372203f3675b6cc25f176276aef49e17d66c5f0452d5d25cbaf2767e57f0; \
+        FFPROBE_SHA=9c0ddedd1216a2c6e831e4347b3706d9674859718ce3a96b9020bd81aec79c3c; \
+        FFMPEG_FILE=ffmpeg-linux-arm64; \
+        FFPROBE_FILE=ffprobe-linux-arm64 ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    BASE=https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n7.1-2; \
+    wget -q -O ffmpeg "$BASE/$FFMPEG_FILE"; \
+    wget -q -O ffprobe "$BASE/$FFPROBE_FILE"; \
+    echo "$FFMPEG_SHA  ffmpeg" | sha256sum -c -; \
+    echo "$FFPROBE_SHA  ffprobe" | sha256sum -c -; \
+    chmod 755 ffmpeg ffprobe
 
 # ---------- 3) 运行层：alpine + 内置 FFmpeg（DEP-03）----------
 FROM alpine:3.20 AS runtime
 # 以 root 运行（NAS 兼容）：极空间等 NAS 的绑定挂载目录属主多样（root/1000/其他），
 # 且 NAS 界面可能强制指定非 root 用户。容器以 root 运行可对 /data 与媒体库获得最大兼容性，
 # 容器本身有命名空间隔离。这样彻底避免 SQLite "unable to open database file (14)"。
-RUN apk add --no-cache ffmpeg ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata
+COPY --from=ffmpeg /dl/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /dl/ffprobe /usr/local/bin/ffprobe
 COPY --from=server /out/sonrai /usr/local/bin/sonrai
 
 # 转码并发限制为 2：控制 FFmpeg 内存（8 核 NAS 默认 4 槽会到 800MB+）

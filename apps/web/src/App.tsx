@@ -3,7 +3,6 @@ import { api, type User } from './api'
 import { usePlayer, syncUserPrefs, syncSilencePrefs, applyReplayGain, syncCrossfade } from './player'
 import Setup from './views/Setup'
 import Shell from './layouts/Shell'
-import { useCarMode } from './layouts/CarLayout'
 import { ShareLanding } from './components/ShareDialog'
 import Icon from './components/Icon'
 import { applyTheme, DEFAULT_THEME } from './theme'
@@ -93,16 +92,9 @@ export default function App() {
   </>)
 }
 
-// 布局开关：车机 ⇄ 标准（CAR-01 手动开关；按设备记忆；不清队列与进度）
+// 统一使用标准布局：新能源车大屏与桌面共用一套响应式界面
 function LayoutSwitch(props: { user: User; onLogout: () => void; onUser: (u: User) => void }) {
-  const { car, toggle } = useCarMode()
-  if (car) return <CarLayoutWrapper onExit={toggle} {...props} />
-  return <Shell {...props} onCarMode={toggle} />
-}
-
-import CarLayout from './layouts/CarLayout'
-function CarLayoutWrapper({ onExit, ...rest }: { onExit: () => void; user: User; onLogout: () => void; onUser: (u: User) => void }) {
-  return <CarLayout onExit={onExit} />
+  return <Shell {...props} />
 }
 
 function Login({ onDone }: { onDone: (u: User) => void }) {

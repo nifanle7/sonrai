@@ -82,12 +82,22 @@ func (st *Store) extractEmbedded(srcPath string) (image.Image, error) {
 			return img, nil
 		}
 	}
-	cmd := exec.Command(st.ffmpeg,
-		"-hide_banner", "-loglevel", "error", "-nostdin",
-		"-i", srcPath, "-map", "0:v:0", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2", "-")
-	outBytes, err := cmd.Output()
+	base := []string{"-hide_banner", "-loglevel", "error", "-nostdin",
+		"-i", srcPath, "-map", "0:v:0", "-frames:v", "1"}
+	// 首选：解码并重编码为 MJPEG，兼容 JPEG/WebP 等各类内嵌封面。
+	outBytes, err := exec.Command(st.ffmpeg,
+		append(append([]string{}, base...), "-c:v", "mjpeg", "-q:v", "2", "-f", "image2", "-")...).Output()
 	if err != nil || len(outBytes) == 0 {
+		// 回退：流拷贝原始封面帧。精简静态 ffmpeg 可能不含 PNG 解码器，
+		// 直接用 -c:v copy 交给 Go 侧解码（image.Decode 支持 PNG/JPEG/GIF）。
+		outBytes, err = exec.Command(st.ffmpeg,
+			append(append([]string{}, base...), "-c:v", "copy", "-f", "image2pipe", "-")...).Output()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("抽取内嵌封面失败: %w", err)
+	}
+	if len(outBytes) == 0 {
+		return nil, fmt.Errorf("抽取内嵌封面失败: 无输出")
 	}
 	img, _, err := image.Decode(bytes.NewReader(outBytes))
 	if err != nil {

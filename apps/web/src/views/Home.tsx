@@ -35,12 +35,12 @@ const MODULES: ModuleDef[] = [
   { id: 'topAlbums', name: '常听专辑', icon: 'disc', desc: '按播放次数排名的音乐专辑', group: 'music' },
   { id: 'recentMusic', name: '最近播放的音乐', icon: 'clock', desc: '最近听过的曲目（与最近播放互斥）', group: 'music', exclusiveWith: ['history'] },
   { id: 'dailyMix', name: '今日推荐', icon: 'sparkle', desc: '每天更新的私人推荐（基于红心与历史）', group: 'music' },
-  { id: 'privateFm', name: '私人 FM', icon: 'random', desc: '无限电台：红心/最近/全局种子', group: 'music' },
+  { id: 'privateFm', name: '私人 FM', icon: 'random', desc: '无限电台：红心/最近/全局种子/心动模式', group: 'music' },
 ]
 
 // 默认模块去重：recent 覆盖"最近加入"（含书乐），continue 覆盖"继续收听"（含书乐），
 // 不再同时开启 musicNew / books 等重叠模块。
-const DEFAULT_MODULES: ModuleId[] = ['dailyMix', 'continue', 'privateFm', 'recent', 'favorites', 'topAlbums']
+const DEFAULT_MODULES: ModuleId[] = ['continue', 'dailyMix', 'privateFm', 'recent', 'favorites', 'topAlbums']
 const CONFIG_KEY = 'sonrai:homeModules'
 
 function loadConfig(): ModuleId[] {
@@ -226,8 +226,8 @@ function RecentModule({ tick }: { tick: number }) {
   )
 }
 
-// ---- 今日推荐（网易云式每日私人推荐）----
-// 用当天日期作 nonce，保证同一天列表稳定；基于红心+最近播放种子。
+// ---- 今日推荐（网易云式每日私人推荐）：多列紧凑曲目列表 ----
+// 用当天日期作 nonce，保证同一天列表稳定；基于红心+最近播放种子，逐级兜底。
 function DailyMixModule({ tick }: { tick: number }) {
   const [items, setItems] = useState<MediaItem[]>([])
   const playQueue = usePlayer((s) => s.playQueue)
@@ -243,7 +243,6 @@ function DailyMixModule({ tick }: { tick: number }) {
           const ids = new Set(list.map((i) => i.id))
           list = [...list, ...(more?.items || []).filter((i) => !ids.has(i.id))]
         }
-        // 兜底：无红心/无历史的新用户用全局种子，保证"今日推荐"始终有内容
         if (list.length < 8) {
           const more = await api.radio({}, seedDate, 30).catch(() => null)
           const ids = new Set(list.map((i) => i.id))
@@ -257,19 +256,19 @@ function DailyMixModule({ tick }: { tick: number }) {
   return (
     <section className="shelf daily-mix">
       <h3><Icon name="sparkle" size={18} /> 今日推荐 <span className="page-sub" style={{ fontWeight: 400 }}>{today} · 每天更新</span><ModuleType kind="music" /></h3>
-      <div className="daily-grid">
-        {items.slice(0, 12).map((m, i) => (
-          <button key={m.id} className="daily-item" title={`播放 ${m.title}`}
+      <div className="daily-track-grid">
+        {items.map((m, i) => (
+          <button key={m.id} className="daily-track" title={`播放 ${m.title}`}
             onClick={() => playQueue(items, i)}>
-            <Artwork id={m.collectionId} hasArtwork={m.hasArtwork} className="daily-cover" />
-            <span className="daily-title">{m.title}</span>
-            <small className="page-sub">{m.artist}</small>
+            <span className="daily-track-idx">{String(i + 1).padStart(2, '0')}</span>
+            <Artwork id={m.collectionId} hasArtwork={m.hasArtwork} className="daily-track-cover" />
+            <span className="daily-track-meta">
+              <span className="daily-track-title">{m.title}</span>
+              <small className="page-sub">{m.artist}</small>
+            </span>
           </button>
         ))}
       </div>
-      <button className="btn primary" style={{ marginTop: 12 }} onClick={() => playQueue(items, 0)}>
-        <Icon name="play" size={15} filled /> 播放今日推荐（{items.length} 首）
-      </button>
     </section>
   )
 }
@@ -277,7 +276,10 @@ function DailyMixModule({ tick }: { tick: number }) {
 // ---- 私人 FM（电台入口可视化）----
 function PrivateFmModule() {
   const startRadio = usePlayer((s) => s.startRadio)
-  const modes: { key: string; label: string; icon: IconName; seed: RadioSeed; desc: string }[] = [
+  const startHeartbeat = usePlayer((s) => s.startHeartbeat)
+  const heartbeatActive = usePlayer((s) => s.heartbeatActive)
+  const modes: { key: string; label: string; icon: IconName; seed?: RadioSeed; desc: string; onClick?: () => void; active?: boolean }[] = [
+    { key: 'heartbeat', label: '心动模式', icon: 'heartbeat', desc: '红心原曲 + 相似曲，发现更多好歌', onClick: () => void startHeartbeat(), active: heartbeatActive },
     { key: 'fav', label: '红心电台', icon: 'heart', seed: { favorite: true }, desc: '根据我喜欢的歌曲' },
     { key: 'recent', label: '回忆电台', icon: 'clock', seed: { recent: true }, desc: '从最近听过出发' },
     { key: 'all', label: '随机电台', icon: 'random', seed: {}, desc: '全库无限随机' },
@@ -287,8 +289,9 @@ function PrivateFmModule() {
       <h3><Icon name="random" size={18} /> 私人 FM <ModuleType kind="music" /></h3>
       <div className="fm-grid">
         {modes.map((m) => (
-          <button key={m.key} className="fm-card" onClick={() => void startRadio(m.seed)}>
-            <Icon name={m.icon} size={26} />
+          <button key={m.key} className={`fm-card ${m.active ? 'is-active' : ''}`}
+            onClick={() => m.seed ? void startRadio(m.seed) : m.onClick?.()}>
+            <Icon name={m.icon} size={26} filled={m.active} />
             <b>{m.label}</b>
             <small className="page-sub">{m.desc}</small>
           </button>

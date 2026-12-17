@@ -7,7 +7,7 @@ export type IconName =
   | 'play' | 'pause' | 'prev' | 'next' | 'back' | 'forward' | 'volume' | 'mute' | 'heart'
   | 'chevron' | 'style' | 'theater' | 'close' | 'share' | 'download' | 'sparkle' | 'link' | 'plus' | 'check'
   | 'note' | 'disc' | 'clock' | 'moon' | 'warning' | 'random' | 'grid' | 'list' | 'vinyl' | 'shuffle'
-  | 'lyrics' | 'queue' | 'album' | 'chapter' | 'more' | 'arrow' | 'sort' | 'edit' | 'trash' | 'folder' | 'repeat' | 'headphones' | 'up' | 'down' | 'star'
+  | 'lyrics' | 'queue' | 'album' | 'chapter' | 'more' | 'arrow' | 'sort' | 'edit' | 'trash' | 'folder' | 'repeat' | 'headphones' | 'up' | 'down' | 'star' | 'heartbeat'
   | 'expand' | 'exit' | 'restart'
   | 'layout-classic' | 'layout-immersive' | 'layout-minimal' | 'layout-split' | 'vinyl-disc'
 
@@ -45,6 +45,8 @@ const PATHS: Record<IconName, (filled: boolean) => React.ReactNode> = {
   volume: () => <><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" /></>,
   mute: () => <><path d="M4 9v6h4l5 4V5L8 9z" /><path d="m17 9 5 6M22 9l-5 6" /></>,
   heart: (f) => <path d="M12 20s-8-4.7-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.3-8 10-8 10z" fill={f ? 'currentColor' : 'none'} strokeLinejoin="round" />,
+  // 心动模式：心电图脉冲线（区别于收藏红心，一眼可辨）
+  heartbeat: (f) => <><path d="M2 12h4l2.2-5 3.4 10 2.6-7 1.8 2H22" fill="none" strokeLinejoin="round" strokeLinecap="round" /></>,
   chevron: () => <path d="m6 9 6 6 6-6" />,
   style: () => <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
   theater: () => <><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></>,

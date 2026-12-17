@@ -8,7 +8,7 @@ export interface MediaItem {
   id: number; collectionId: number; libraryId: number; contentType: ContentType; path: string
   title: string; artist: string; trackNumber: number; positionInContainer: number; offsetSec: number
   durationSec: number; bitrateKbps: number; format: string; codec: string; sampleRate: number; channels: number
-  sizeBytes: number; hasArtwork: boolean; protected?: boolean; year: number
+  sizeBytes: number; hasArtwork: boolean; protected?: boolean; year: number; genres?: string[]
   // PLA-07 ReplayGain（dB；峰值用于防削波）
   replayGainTrackGain?: number; replayGainTrackPeak?: number
   replayGainAlbumGain?: number; replayGainAlbumPeak?: number

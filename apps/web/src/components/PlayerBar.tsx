@@ -5,6 +5,7 @@ import Icon, { type IconName } from '../components/Icon'
 import Artwork from './Artwork'
 import PlayModes from './PlayModes'
 import HeartButton from './HeartButton'
+import HeartbeatButton from './HeartbeatButton'
 import PlaybackError from './PlaybackError'
 
 // 迷你播放条：按内容类型切换双皮肤（PLA-14 / DSK-01：书态=封面+书名+第N章+剩余+倍速+定时）
@@ -82,6 +83,7 @@ export default function PlayerBar() {
       </div>
 
       <div className="pb-right">
+        {!book && <HeartbeatButton compact />}
         {!book && st.currentItem && <HeartButton itemId={st.currentItem.id} size={17} compact />}
         {!book && st.radioSeed && (
           <button className="rate-chip" title="刷新换一批" onClick={() => void st.startRadio(st.radioSeed!, true)}><Icon name="shuffle" size={14} /> 换一批</button>
