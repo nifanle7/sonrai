@@ -30,12 +30,38 @@ export interface User {
   silenceSkipDb?: number; silenceSkipSec?: number
   replayGainMode?: string; replayGainPreGain?: number
   libraryIds?: number[]; lastLoginAt?: number; createdAt?: number
+  navHidden?: string; homeModules?: string
 }
 export interface ScanState { libraryId: number; name: string; status: string; mode: string; total: number; done: number; errors: number; pct: number; reports?: { level: string; kind: string; path: string; message: string }[] }
 
+// 播放样式插件（PLG-01~16）
+export interface PluginIndexEntry {
+  id: string; name: string; version: string; author: string; license: string; description: string
+  media: ContentType | 'both'; repo: string; url: string; sha256: string; builtin: boolean; sourceDir?: string
+}
+export interface PluginIndex { version: number; description: string; plugins: PluginIndexEntry[] }
+export interface PluginConfigState {
+  config: Record<string, unknown>
+  locked: Record<string, unknown>
+  syncEnabled: boolean
+}
+export interface PluginRecord {
+  id: string; name: string; version: string; author: string; license: string; description: string
+  icon: string; sdk: string; capabilities: string[]; slots: string[]; media: ContentType | 'both'
+  builtin?: boolean; enabled: boolean; source: 'upload' | 'url' | 'preinstall'; path: string
+  installedAt: number; updatedAt: number; hasBackup: boolean; manifest?: Record<string, unknown>
+}
+
+// multipart 上传时不能设 application/json；用标记让 req 省略默认 Content-Type。
+const NO_JSON = Symbol('no-json-content-type')
+type TaggedBody = BodyInit & { [NO_JSON]?: true }
+function bodyInit(fd: FormData): TaggedBody { return Object.assign(fd, { [NO_JSON]: true }) as TaggedBody }
+
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { credentials: 'same-origin', ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } })
+  const isForm = !!(opts.body as { [NO_JSON]?: true } | undefined)?.[NO_JSON]
+  const headers: Record<string, string> = { ...(opts.headers as Record<string, string> || {}) }
+  if (!isForm) headers['Content-Type'] = 'application/json'
+  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers })
   if (res.status === 401) throw Object.assign(new Error('unauthorized'), { status: 401 })
   if (!res.ok) {
     let msg = res.statusText
@@ -168,6 +194,32 @@ export const api = {
   downloadPlaylistURL: (id: number) => `/api/v1/download/playlist/${id}`,
 
   // 歌词（LYR-01/02）
+  // 播放样式插件管理（PLG-01~16）
+  plugins: () => req<PluginRecord[]>('/api/v1/player-plugins'),
+  pluginIndex: () => req<PluginIndex>('/api/v1/player-plugin-index'),
+  installPlugin: (file: File, conflict: 'error' | 'replace' = 'error') => {
+    const fd = new FormData(); fd.append('file', file)
+    return req<PluginRecord>(`/api/v1/player-plugins/install?conflict=${conflict}`, { method: 'POST', body: bodyInit(fd) })
+  },
+  installPluginURL: (url: string, conflict: 'error' | 'replace' = 'error') =>
+    req<PluginRecord>('/api/v1/player-plugins/install', { method: 'POST', body: JSON.stringify({ url, conflict }) }),
+  uninstallPlugin: (id: string) => req<{ ok: boolean }>(`/api/v1/player-plugins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setPluginEnabled: (id: string, enabled: boolean) =>
+    req<{ ok: boolean }>(`/api/v1/player-plugins/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, { method: 'POST' }),
+  rollbackPlugin: (id: string) =>
+    req<PluginRecord>(`/api/v1/player-plugins/${encodeURIComponent(id)}/rollback`, { method: 'POST' }),
+  // 配置同步与锁定（PLG-11 / PLG-12）
+  pluginConfigStatus: () => req<{ syncEnabled: boolean }>('/api/v1/player-plugin-config/status'),
+  getPluginConfig: (id: string) => req<PluginConfigState>(`/api/v1/player-plugins/${encodeURIComponent(id)}/config`),
+  putPluginConfig: (id: string, patch: Record<string, unknown>) =>
+    req<PluginConfigState>(`/api/v1/player-plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(patch) }),
+  importPluginConfig: (id: string, full: Record<string, unknown>) =>
+    req<PluginConfigState>(`/api/v1/player-plugins/${encodeURIComponent(id)}/config/import`, { method: 'POST', body: JSON.stringify(full) }),
+  lockPluginConfig: (id: string, key: string, value: unknown) =>
+    req<{ ok: boolean }>(`/api/v1/player-plugins/${encodeURIComponent(id)}/lock/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  unlockPluginConfig: (id: string, key: string) =>
+    req<{ ok: boolean }>(`/api/v1/player-plugins/${encodeURIComponent(id)}/lock/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
   lyrics: (itemId: number) => req<Lyrics>(`/api/v1/me/lyrics/${itemId}`).catch((e) => (e.status === 404 ? null : Promise.reject(e))),
   lyricsOffset: (itemId: number, deltaMs: number) =>
     req(`/api/v1/me/lyrics/${itemId}/offset`, { method: 'PUT', body: JSON.stringify({ deltaMs }) }),

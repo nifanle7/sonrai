@@ -56,7 +56,7 @@ export default function EnrichPanel() {
         <div>
           <h3 style={{ margin: 0 }}>元数据刮削</h3>
           <p className="page-sub" style={{ margin: '4px 0 0' }}>
-            从 MusicBrainz / OpenLibrary 补全封面、年份、简介、出版信息（LIB-06/10、ABD-14）
+            从 MusicBrainz / OpenLibrary 补全封面、年份、简介、出版信息
           </p>
         </div>
         <button className={`btn ${st.enabled ? 'ghost' : 'primary'}`} disabled={busy} onClick={() => void toggle(!st.enabled)}>
@@ -89,8 +89,7 @@ export default function EnrichPanel() {
       </div>
 
       <p className="page-sub" style={{ marginTop: 10 }}>
-        <strong>隐私与边界：</strong>默认关闭且零外部请求（USR-06）；结果只写服务端库，<strong>不修改你的音频文件</strong>（ABD-21）；
-        只填空缺字段、不覆盖已有标签（LIB-03）；下载封面受限速约束。也可在单条专辑/书详情页点「刮削」。
+        <strong>隐私与边界：</strong>默认关闭且零外部请求；结果只写服务端库，<strong>不修改你的音频文件</strong>；只填空缺字段、不覆盖已有标签。也可在单条专辑/书详情页点「刮削」。
       </p>
 
       {msg && <div className="form-err" style={{ marginTop: 10 }}>{msg}</div>}

@@ -1,0 +1,6 @@
+/* 插件样式：由 Sonrai loader 自动注入，无需在 entry.js 里手动 <link>。 */
+.my-plugin-root {
+  color: var(--text-1);
+  font-size: clamp(18px, 3vw, 28px);
+  text-align: center;
+}

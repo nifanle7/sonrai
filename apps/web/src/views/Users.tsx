@@ -31,7 +31,7 @@ export default function Users() {
         <button className="btn primary" onClick={() => setCreating(true)}>+ 新建成员</button>
       </div>
       <p className="page-sub" style={{ marginBottom: 16 }}>
-        每位成员有独立的收藏、歌单与<strong>听书进度</strong>（互不干扰）。管理员可查看聚合统计，但默认看不到成员逐条收听明细（USR-08）。
+        每位成员有独立的收藏、歌单与<strong>听书进度</strong>（互不干扰）。管理员可查看聚合统计，但默认看不到成员逐条收听明细。
       </p>
       {err && <div className="form-err" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
 
@@ -109,7 +109,7 @@ function UserEditor({ user, libs, onClose, onSaved }: { user: User | null; libs:
             <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> 管理员（全部曲库 + 系统设置）
           </label>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>可访问曲库（USR-01 / ABD-15）</div>
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>可访问曲库</div>
             <div className="chips">
               {libs.map((l) => (
                 <button key={l.id} className={`chip ${libIDs.includes(l.id) ? 'is-active' : ''}`}
@@ -152,7 +152,7 @@ export function Stats() {
 
   return (
     <div>
-      <div className="page-head"><h2>我的统计</h2><span className="page-sub">仅你可见（USR-08）</span></div>
+      <div className="page-head"><h2>我的统计</h2><span className="page-sub">仅你可见</span></div>
       <div className="home-tabs" role="tablist" aria-label="统计分区">
         {([['all', '全部', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book']] as const).map(([k, label, icon]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'is-active' : ''}`}

@@ -48,6 +48,8 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE users ADD COLUMN replaygain_mode TEXT NOT NULL DEFAULT 'off'`,
 		`ALTER TABLE users ADD COLUMN replaygain_pregain REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN subsonic_secret TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN nav_hidden TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN home_modules TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE playlists ADD COLUMN cover_artwork_id INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {

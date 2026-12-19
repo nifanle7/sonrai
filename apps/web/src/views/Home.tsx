@@ -65,7 +65,7 @@ function dedupe(ids: ModuleId[]): ModuleId[] {
   return out
 }
 
-export default function Home() {
+export default function Home({ user }: { user?: import('../api').User } = {}) {
   const [modules, setModules] = useState<ModuleId[]>(loadConfig)
   const [editing, setEditing] = useState(false)
   const [tick, setTick] = useState(0)
@@ -85,7 +85,23 @@ export default function Home() {
     return () => clearInterval(iv)
   }, [])
 
-  const save = (next: ModuleId[]) => { setModules(next); localStorage.setItem(CONFIG_KEY, JSON.stringify(next)) }
+  const save = (next: ModuleId[]) => {
+    setModules(next); localStorage.setItem(CONFIG_KEY, JSON.stringify(next))
+    // 写回服务端账号（异步；失败不影响本地生效）
+    void api.patchMe({ home_modules: JSON.stringify(next) }).catch(() => {})
+  }
+  // 登录成功后：服务端配置优先，覆盖本地兜底
+  useEffect(() => {
+    if (user?.homeModules) {
+      try {
+        const arr = JSON.parse(user.homeModules)
+        if (Array.isArray(arr)) {
+          const valid = arr.filter((x) => MODULES.some((m) => m.id === x))
+          setModules(valid); localStorage.setItem(CONFIG_KEY, JSON.stringify(valid))
+        }
+      } catch { /* ignore */ }
+    }
+  }, [user?.homeModules])
   const toggle = (id: ModuleId) => {
     if (modules.includes(id)) { save(modules.filter((x) => x !== id)); return }
     // 开启时自动关闭互斥模块（内容重叠），避免首页出现两个几乎一样的货架

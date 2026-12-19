@@ -1,7 +1,7 @@
 {
   "name": "@sonrai/web",
   "private": true,
-  "version": "0.3.7",
+  "version": "0.3.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   },

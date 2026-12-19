@@ -82,7 +82,7 @@ export function SharesPanel() {
   if (!links) return null
   return (
     <section className="shelf">
-      <h3>我的分享（USR-05）</h3>
+      <h3>我的分享</h3>
       {!links.length && <p className="page-sub">还没有分享链接。</p>}
       {links.map((l) => (
         <div key={l.token} className="lib-row" style={{ marginBottom: 6 }}>

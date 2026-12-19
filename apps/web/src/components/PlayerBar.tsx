@@ -14,7 +14,22 @@ export default function PlayerBar() {
   // MOB-01：迷你条上滑展开 FLS、下滑收起（仅移动端布局）
   // 必须在早返回之前声明：否则从未播放→开始播放时 hook 数变化触发 React error #310。
   const swipe = useRef<{ y: number; t: number } | null>(null)
-  if (!st.book && !st.currentItem) return null
+  // 未播放时保留播放栏位置，显示轻量占位，避免底部出现突兀的空白带
+  if (!st.book && !st.currentItem) {
+    return (
+      <div className="player-wrap">
+        <div className="player-bar player-bar-idle" role="region" aria-label="播放器（未播放）">
+          <div className="pb-left" style={{ cursor: 'default' }}>
+            <div className="ph" style={{ width: 52, height: 52, borderRadius: 10, background: 'var(--grad-cover)', display: 'grid', placeItems: 'center' }}><Icon name="music" size={20} /></div>
+            <div style={{ minWidth: 0 }}>
+              <div className="pb-title" style={{ color: 'var(--text-3)' }}>还没有播放</div>
+              <div className="pb-artist">去「音乐 / 有声书」挑一首开始吧</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const book = st.contentType === 'audiobook' && st.book
   const chs = st.chapters

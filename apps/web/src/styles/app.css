@@ -290,7 +290,7 @@ table.tracks tr.current .tt { color: var(--accent-2); font-weight: 700; }
 
 /* ---------- 移动布局（MOB-01：<1024px 单栏 + 迷你条） ---------- */
 @media (max-width: 1023px) {
-  .shell { grid-template-columns: 1fr; --bar-h: 108px; } /* 两行迷你条高度，避免播控被截断 */
+  .shell { grid-template-columns: 1fr; --bar-h: 130px; } /* 两行迷你条实际约 125px，留余量避免播控按钮被视口裁切 */
   .shell > nav.sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 60; transform: translateX(-100%); transition: transform var(--dur) var(--ease); box-shadow: var(--shadow-deep); }
   .shell.nav-open > nav.sidebar { transform: none; }
   .mobtop { display: flex !important; }
@@ -1029,3 +1029,71 @@ kbd { background: var(--bg-2); border: 1px solid var(--bg-3); border-bottom-widt
 /* 首页模块互斥标记（内容重叠的模块开启一个自动关闭另一个） */
 .module-exclusive-badge { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px;
   background: var(--surface-2); color: var(--text-3); font-size: 10px; font-weight: 700; cursor: help; }
+
+/* ============ 设置页：播放样式插件管理面板（PLG-01~16） ============ */
+.plugins-panel { display: grid; gap: 14px; }
+.plugins-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.plugins-url-row { display: flex; gap: 8px; align-items: center; }
+.plugins-url-row .inp { flex: 1; }
+.plugins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.plugin-card { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg);
+  background: var(--surface-1); border: 1px solid var(--bg-3); }
+.plugin-card.is-disabled { opacity: .65; }
+.plugin-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plugin-card-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.plugin-card-title b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-ver { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.plugin-badge { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  background: var(--surface-2); color: var(--text-3); }
+.plugin-badge.on { background: color-mix(in srgb, var(--state-success) 20%, transparent); color: var(--state-success); }
+.plugin-desc { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.plugin-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; font-size: 11px; color: var(--text-3); }
+.plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-actions .btn { padding: 6px 12px; min-height: 32px; font-size: 12px; }
+.plugin-uninstall { color: var(--danger); }
+.plugin-config { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface-sunken); border: 1px solid var(--bg-3); }
+.plugin-config-title { font-size: 12px; font-weight: 700; color: var(--text-2); }
+.plugin-config-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.plugin-config-row span { color: var(--text-2); }
+.plugin-config-row input[type=text], .plugin-config-row input[type=number], .plugin-config-row select {
+  width: 140px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--bg-3);
+  background: var(--surface-1); color: var(--text-1); }
+.plugin-config-empty { margin: 0; font-size: 12px; color: var(--text-3); }
+
+/* PLG-11/12：配置同步 / 锁定 UI */
+.plugin-config-row.is-locked { opacity: .85; }
+.plugin-lock-tag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px;
+  color: var(--state-warning); background: color-mix(in srgb, var(--state-warning) 16%, transparent); }
+.plugin-config-field { display: flex; align-items: center; gap: 6px; }
+.plugin-lock-btn { padding: 3px 8px; font-size: 11px; border-radius: 6px; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--bg-3); color: var(--text-2); }
+.plugin-lock-btn:hover { color: var(--text-1); }
+.plugin-sync-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10px;
+  color: var(--state-success); background: color-mix(in srgb, var(--state-success) 16%, transparent); }
+.plugin-sync-tag.off { color: var(--text-3); background: var(--surface-2); }
+.plugin-config-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.plugin-config-tools .btn { padding: 5px 10px; min-height: 30px; font-size: 12px; }
+.plugin-import-btn { cursor: pointer; }
+
+/* 官方插件索引（一键安装） */
+.plugin-index { display: grid; gap: 8px; }
+.plugin-index h4 { margin: 0; font-size: 13px; color: var(--text-2); }
+.plugin-index-list { display: grid; gap: 8px; }
+.plugin-index-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-1); border: 1px solid var(--bg-3); }
+.plugin-index-info { min-width: 0; }
+.plugin-index-info b { font-size: 14px; }
+.plugin-index-info .page-sub { margin: 3px 0 0; font-size: 12px; }
+
+/* 播放栏空状态：轻量占位，保留底栏高度 */
+.player-bar-idle { min-height: var(--bar-h); }
+.player-bar-idle .pb-left { width: auto; }
+
+/* 曲库路径填写引导 */
+.path-help { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.path-help summary { cursor: pointer; color: var(--accent-2); }
+.path-help p, .path-help ul { margin: 8px 0; line-height: 1.7; }
+.path-help ul { padding-left: 20px; }
+.path-help code { color: var(--accent-2); }
+.plugin-row-actions { display: flex; align-items: center; gap: 6px; flex: none; }

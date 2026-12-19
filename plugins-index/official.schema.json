@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sonrai official plugin index",
+  "type": "object",
+  "required": ["version", "plugins"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "description": { "type": "string" },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "version", "url", "sha256"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "author": { "type": "string" },
+          "license": { "type": "string" },
+          "description": { "type": "string" },
+          "media": { "type": "string", "enum": ["music", "audiobook", "both"] },
+          "repo": { "type": "string", "format": "uri" },
+          "url": { "type": "string", "format": "uri" },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$|^REPLACE_WITH_ACTUAL_SHA256$" },
+          "builtin": { "type": "boolean" },
+          "sourceDir": { "type": "string" }
+        }
+      }
+    }
+  }
+}

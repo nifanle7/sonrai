@@ -1,0 +1,23 @@
+{
+  "id": "com.example.my-plugin",
+  "name": "我的插件",
+  "description": "一句话说明这个样式做什么",
+  "version": "1.0.0",
+  "author": "YourName",
+  "license": "MIT",
+  "sdk": "^1.0.0",
+  "engine": { "webgl": "none" },
+  "capabilities": ["assets", "raf"],
+  "slots": ["stage"],
+  "media": "music",
+  "icon": "sparkle",
+  "entry": "entry.js",
+  "style": "style.css",
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "speed": { "type": "number", "title": "速度", "default": 1, "minimum": 0, "maximum": 5 }
+    }
+  },
+  "defaults": { "speed": 1 }
+}

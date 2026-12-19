@@ -6,6 +6,8 @@ import Shell from './layouts/Shell'
 import { ShareLanding } from './components/ShareDialog'
 import Icon from './components/Icon'
 import { applyTheme, DEFAULT_THEME } from './theme'
+import { loadInstalledPlugins, loadPluginConfigs } from './plugins/runtime'
+import { navPrefs } from './navPrefs'
 
 // 极简 hash 路由（M0 不引入 router 依赖）：#/books #/music #/search #/collection/:id #/settings
 export function useHashRoute() {
@@ -17,6 +19,15 @@ export function useHashRoute() {
   }, [])
   const parts = hash.replace(/^#\//, '').split('/')
   return { hash, view: parts[0] || 'home', arg: parts[1], arg2: parts[2] }
+}
+
+// 登录/初始化成功后同步所有"服务端账号偏好 → 本地运行时"的设置。
+function applyUserPrefs(u: User) {
+  navPrefs.syncFromUser(u.navHidden)
+  syncUserPrefs({ bookDefaultRate: u.bookDefaultRate })
+  syncSilencePrefs({ silenceSkipDb: u.silenceSkipDb, silenceSkipSec: u.silenceSkipSec })
+  applyReplayGain((u.replayGainMode as 'off' | 'track' | 'album') || 'off', u.replayGainPreGain || 0)
+  syncCrossfade(Number(localStorage.getItem('sonrai:crossfade') || 0))
 }
 
 export default function App() {
@@ -48,18 +59,14 @@ export default function App() {
         const u = await api.me()
         if (!alive) return
         setUser(u)
-        syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }) // ABD-05：听书默认倍速
-        syncSilencePrefs({ silenceSkipDb: u.silenceSkipDb, silenceSkipSec: u.silenceSkipSec }) // ABD-08
-        // PLA-07：ReplayGain 模式（track/album/off）+ 前置增益
-        applyReplayGain((u.replayGainMode as 'off' | 'track' | 'album') || 'off', u.replayGainPreGain || 0)
-        syncCrossfade(Number(localStorage.getItem('sonrai:crossfade') || 0)) // PLA-08
+        applyUserPrefs(u)
         setPhase('app')
       } catch { if (alive) setPhase('login') }
     })()
     return () => { alive = false }
   }, [bootTry])
 
-  useEffect(() => { if (phase === 'app') void init() }, [phase, init])
+  useEffect(() => { if (phase === 'app') { void init(); loadInstalledPlugins(); loadPluginConfigs() } }, [phase, init])
 
   // 主题（VIS-02）：用户偏好（默认网易云），同步 theme-color / color-scheme
   useEffect(() => {
@@ -84,8 +91,8 @@ export default function App() {
       </div>
     </div>
   )
-  if (phase === 'setup') return <Setup onDone={(u) => { setUser(u); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); setPhase('app') }} onAlreadyInitialized={() => setPhase('login')} />
-  if (phase === 'login') return <Login onDone={(u) => { setUser(u); syncUserPrefs({ bookDefaultRate: u.bookDefaultRate }); setPhase('app') }} />
+  if (phase === 'setup') return <Setup onDone={(u) => { setUser(u); applyUserPrefs(u); setPhase('app') }} onAlreadyInitialized={() => setPhase('login')} />
+  if (phase === 'login') return <Login onDone={(u) => { setUser(u); applyUserPrefs(u); setPhase('app') }} />
   return (<>
     {offline && <div className="offline-chip" role="status"><Icon name="warning" size={14} /> 离线中 — 外壳可用，进度将回线补报</div>}
     <LayoutSwitch user={user!} onLogout={() => { void api.logout().catch(() => {}); setPhase('login') }} onUser={setUser} />

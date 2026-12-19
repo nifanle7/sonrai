@@ -1,4 +1,6 @@
-// 侧栏菜单显隐偏好（设备级，localStorage；默认全部显示）。
+import { api } from './api'
+
+// 侧栏菜单显隐偏好：服务端账号为准，localStorage 作离线兜底。
 // 菜单按内容类型分组：通用 / 音乐 / 有声书 / 布局。
 export type NavGroup = 'common' | 'music' | 'book' | 'layout'
 
@@ -50,6 +52,15 @@ export const navPrefs = {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
     try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* 隐私模式忽略 */ }
     dispatchEvent(new CustomEvent(NAV_CHANGE_EVENT))
+    // 写回服务端账号（异步，失败不影响本地生效；下次登录以服务端为准）
+    void api.patchMe({ nav_hidden: JSON.stringify(next) }).catch(() => {})
     return next.includes(id)
+  },
+  // 登录成功后：服务端配置优先，覆盖本地兜底
+  syncFromUser: (raw?: string) => {
+    if (typeof raw === 'string' && raw) {
+      try { localStorage.setItem(KEY, raw) } catch { /* ignore */ }
+    }
+    dispatchEvent(new CustomEvent(NAV_CHANGE_EVENT))
   },
 }

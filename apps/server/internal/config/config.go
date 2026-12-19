@@ -54,6 +54,14 @@ type Config struct {
 		BatchWindow time.Duration `toml:"batch_window"`
 	} `toml:"progress"`
 
+	// 播放样式插件（PLG-01~16）。URL 拉取白名单留空表示不限制。
+	Plugins struct {
+		MaxCount     int      `toml:"max_count"`
+		MaxZipBytes  int64    `toml:"max_zip_bytes"`
+		AllowedHosts []string `toml:"allowed_hosts"`
+		ConfigSync   bool     `toml:"config_sync"` // PLG-11 账号级配置同步；false 用设备级 localStorage
+	} `toml:"plugins"`
+
 	Path string `toml:"-"`
 }
 
@@ -88,6 +96,12 @@ func Default() *Config {
 	c.Auth.LoginMaxAttempts = envInt("SONRAI_LOGIN_MAX_ATTEMPTS", 10)
 	c.Auth.LoginWindow = envDur("SONRAI_LOGIN_WINDOW", 15*time.Minute)
 	c.Progress.BatchWindow = envDur("SONRAI_PROGRESS_BATCH_WINDOW", 2*time.Second)
+	c.Plugins.MaxCount = envInt("SONRAI_PLUGINS_MAX_COUNT", 50)
+	c.Plugins.MaxZipBytes = int64(envInt("SONRAI_PLUGINS_MAX_ZIP_BYTES", 10<<20))
+	c.Plugins.ConfigSync = envBool("SONRAI_PLUGIN_CONFIG_SYNC", false)
+	if hosts := os.Getenv("SONRAI_PLUGINS_ALLOWED_HOSTS"); hosts != "" {
+		for _, h := range strings.Split(hosts, ",") { if h = strings.TrimSpace(h); h != "" { c.Plugins.AllowedHosts = append(c.Plugins.AllowedHosts, h) } }
+	}
 
 	// 库也可用环境变量声明：SONRAI_LIBRARIES=/music:music,/books:audiobook
 	if libs := os.Getenv("SONRAI_LIBRARIES"); libs != "" {

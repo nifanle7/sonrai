@@ -4,6 +4,9 @@ apps/web/dist/
 apps/server/web/dist/
 apps/web/node_modules/
 
+# 独立插件仓库骨架：各自推送到独立的 GitHub 插件库，不放主库
+plugin-repos/
+
 # 示例媒体（真实版权内容，仅本地开发用；仓库只保留 make-fixture.sh 生成脚本）
 fixture/musiclib/
 fixture/booklib/

@@ -22,7 +22,7 @@ COPY apps/server/ ./
 COPY --from=web /src/apps/web/dist ./web/dist
 
 ARG TARGETOS TARGETARCH
-ARG VERSION=0.3.7
+ARG VERSION=0.3.8
 RUN export CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     && go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
        -o /out/sonrai ./cmd/sonrai
@@ -65,6 +65,9 @@ RUN apk add --no-cache ca-certificates tzdata
 COPY --from=ffmpeg /dl/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /dl/ffprobe /usr/local/bin/ffprobe
 COPY --from=server /out/sonrai /usr/local/bin/sonrai
+
+# 插件不随镜像预装：全部由用户在设置页从官方索引一键安装或本地上传（完全独立仓库化）。
+# 服务端仍保留 SyncFromDisk 以兼容用户手动放入 DATA_DIR/plugins 的场景。
 
 # 转码并发限制为 2：控制 FFmpeg 内存（8 核 NAS 默认 4 槽会到 800MB+）
 ENV SONRAI_DATA_DIR=/data \

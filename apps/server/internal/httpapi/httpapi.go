@@ -32,6 +32,7 @@ import (
 	"sonrai/internal/lyrics"
 	"sonrai/internal/model"
 	"sonrai/internal/norm"
+	"sonrai/internal/plugins"
 	"sonrai/internal/scanner"
 	"sonrai/internal/share"
 	"sonrai/internal/stream"
@@ -39,18 +40,19 @@ import (
 )
 
 // Version 由构建注入（ldflags）或回退默认。
-var Version = "0.3.7"
+var Version = "0.3.8"
 
 type Server struct {
-	cfg    *config.Config
-	db     *sql.DB
-	log    *slog.Logger
-	auth   *auth.Store
-	scan   *scanner.Scanner
-	stream *stream.Engine
-	art    *artwork.Store
-	enrich *enrich.Engine // 元数据刮削（LIB-06/10、ABD-14）
-	static fs.FS          // 内嵌 Web 客户端
+	cfg     *config.Config
+	db      *sql.DB
+	log     *slog.Logger
+	auth    *auth.Store
+	scan    *scanner.Scanner
+	stream  *stream.Engine
+	art     *artwork.Store
+	enrich  *enrich.Engine // 元数据刮削（LIB-06/10、ABD-14）
+	plugins *plugins.Store // 播放样式插件（PLG-01~16）
+	static  fs.FS          // 内嵌 Web 客户端
 
 	mu        sync.RWMutex
 	nq        map[int64]*NowPlaying // 活跃播放会话（PLA-06）
@@ -92,6 +94,18 @@ func New(cfg *config.Config, database *sql.DB, log *slog.Logger, static fs.FS) *
 	}
 	s.progressQ = newProgressBatcher(database, log, cfg.Progress.BatchWindow)
 	s.progressQ.Start()
+	if pstore, err := plugins.New(database, cfg.DataDir, plugins.Options{
+		MaxPlugins: cfg.Plugins.MaxCount, MaxZipBytes: cfg.Plugins.MaxZipBytes,
+		AllowedHosts: cfg.Plugins.AllowedHosts,
+	}); err != nil {
+		log.Warn("插件存储初始化失败", "err", err)
+	} else {
+		// 镜像构建期预装的插件：扫描数据目录补登记（不覆盖用户已有状态）。
+		if err := pstore.SyncFromDisk(); err != nil {
+			log.Warn("预装插件扫描失败", "err", err)
+		}
+		s.plugins = pstore
+	}
 	s.sub = subsonic.NewHandler(database, log, s.auth, s.stream, s.art)
 	s.hub = events.NewHub(database, log)
 	s.scan.PublishEvent = func(typ string, data map[string]any) {
@@ -211,6 +225,22 @@ func (s *Server) Router() http.Handler {
 	api.HandleFunc("GET /me/lyrics/{itemId}", s.authz(s.hLyrics))
 	api.HandleFunc("PUT /me/lyrics/{itemId}/offset", s.authz(s.hLyricsOffset))
 
+	// 播放样式插件管理（PLG-01~16）：列表全员可读，写操作仅管理员。
+	api.HandleFunc("GET /player-plugins", s.authz(s.hListPlugins))
+	api.HandleFunc("POST /player-plugins/install", s.authzAdmin(s.hInstallPlugin))
+	api.HandleFunc("DELETE /player-plugins/{id}", s.authzAdmin(s.hUninstallPlugin))
+	api.HandleFunc("POST /player-plugins/{id}/enable", s.authzAdmin(s.hEnablePlugin))
+	api.HandleFunc("POST /player-plugins/{id}/disable", s.authzAdmin(s.hDisablePlugin))
+	api.HandleFunc("POST /player-plugins/{id}/rollback", s.authzAdmin(s.hRollbackPlugin))
+	// 插件配置账号级同步（PLG-11）与管理员锁定（PLG-12）
+	api.HandleFunc("GET /player-plugin-index", s.authz(s.hPluginIndex))
+	api.HandleFunc("GET /player-plugin-config/status", s.authz(s.hPluginConfigStatus))
+	api.HandleFunc("GET /player-plugins/{id}/config", s.authz(s.hGetPluginConfig))
+	api.HandleFunc("PUT /player-plugins/{id}/config", s.authz(s.hPutPluginConfig))
+	api.HandleFunc("POST /player-plugins/{id}/config/import", s.authz(s.hImportPluginConfig))
+	api.HandleFunc("PUT /player-plugins/{id}/lock/{key}", s.authzAdmin(s.hLockPluginConfig))
+	api.HandleFunc("DELETE /player-plugins/{id}/lock/{key}", s.authzAdmin(s.hUnlockPluginConfig))
+
 	// 播放端点允许 ?u=&t=/&s= 凭据（无法设 header 的客户端，Subsonic 习惯）
 	api.HandleFunc("GET /subsonic/stream/{itemId}", s.hStreamItemSubsonicCred)
 
@@ -227,6 +257,11 @@ func (s *Server) Router() http.Handler {
 
 	// Subsonic 兼容层（API-02）：/rest/*.view 与 /rest/*
 	s.sub.Register(mux, "")
+
+	// 播放样式插件静态资源（同源、无敏感数据；PLG-16）
+	if s.plugins != nil {
+		mux.HandleFunc("GET /plugins/{id}/{rest...}", s.hPluginAsset)
+	}
 
 	// 客户端页面
 	if s.static != nil {
@@ -569,7 +604,8 @@ func (s *Server) hPatchMe(w http.ResponseWriter, r *http.Request) {
 	allowed := map[string]bool{"theme": true, "lang": true, "max_bitrate": true, "book_default_rate": true,
 		"book_skip_fwd": true, "book_skip_back": true, "sleep_default_min": true,
 		"silence_skip_db": true, "silence_skip_sec": true, "clean_name_filter": true,
-		"replaygain_mode": true, "replaygain_pregain": true}
+		"replaygain_mode": true, "replaygain_pregain": true,
+		"nav_hidden": true, "home_modules": true}
 	for k, v := range body {
 		if !allowed[k] {
 			continue
@@ -833,6 +869,17 @@ func (s *Server) hCollectionDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Items, _ = model.ListItems(s.db, id)
+	// 校正统计：历史数据里 num_items/duration_sec 可能与真实曲目不一致（如文件被清理后），
+	// 以实际曲目为准，避免详情页头部显示"4 首"但曲目表为空。
+	if c.NumItems != len(c.Items) {
+		var sum float64
+		for _, it := range c.Items {
+			sum += it.DurationSec
+		}
+		_, _ = s.db.Exec(`UPDATE collections SET num_items=?,duration_sec=? WHERE id=?`, len(c.Items), sum, id)
+		c.NumItems = len(c.Items)
+		c.DurationSec = sum
+	}
 	c.Chapters, _ = model.ListChapters(s.db, id)
 	c.Progress, _ = model.GetProgress(s.db, u.ID, id)
 	c.Rating = model.GetRating(s.db, u.ID, "collection", id)

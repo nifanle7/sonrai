@@ -27,6 +27,7 @@ func (s *Scanner) pruneMissingFiles(lib model.Library, seenPaths map[string]bool
 		path, hash       string
 	}
 	var stale []row
+	affected := map[int64]bool{}
 	for rows.Next() {
 		var r row
 		if rows.Scan(&r.id, &r.path, &r.hash, &r.collectionID) == nil {
@@ -34,6 +35,7 @@ func (s *Scanner) pruneMissingFiles(lib model.Library, seenPaths map[string]bool
 			if !seenPaths[r.path] {
 				if _, e := os.Stat(r.path); os.IsNotExist(e) {
 					stale = append(stale, r)
+					affected[r.collectionID] = true
 				}
 			}
 		}
@@ -56,12 +58,13 @@ func (s *Scanner) pruneMissingFiles(lib model.Library, seenPaths map[string]bool
 			removed++
 		}
 	}
-	if removed > 0 {
-		// 更新受影响集合的聚合（时长/条目数）
+	// 无论是否有删除，都按实际曲目重算受影响集合的聚合（时长/条目数）。
+	// 以 collection_id 精确更新，避免 library 关联不一致导致统计陈旧（详情页下半空白的根因）。
+	for cid := range affected {
 		_, _ = s.db.Exec(`UPDATE collections SET
 			duration_sec = COALESCE((SELECT SUM(duration_sec) FROM media_items WHERE collection_id=collections.id), 0),
 			num_items = (SELECT COUNT(*) FROM media_items WHERE collection_id=collections.id)
-			WHERE library_id=?`, lib.ID)
+			WHERE id=?`, cid)
 	}
 	return removed
 }

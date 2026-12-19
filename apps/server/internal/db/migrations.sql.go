@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   name          TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
   subsonic_secret TEXT NOT NULL DEFAULT '', -- AES-GCM 加密的口令副本，仅供 Subsonic token+salt 校验
+  nav_hidden TEXT NOT NULL DEFAULT '',    -- 侧栏菜单隐藏项（JSON 数组，空=全显示）
+  home_modules TEXT NOT NULL DEFAULT '',  -- 首页模块配置（JSON 数组，空=默认）
   failed_attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NOT NULL DEFAULT 0,
   is_admin      INTEGER NOT NULL DEFAULT 0,
@@ -340,6 +342,45 @@ CREATE TABLE IF NOT EXISTS themes (
   mode TEXT NOT NULL DEFAULT 'dark',
   satisfies_aa INTEGER NOT NULL DEFAULT 0,
   installed_at TEXT NOT NULL
+);
+
+-- 播放样式插件（PLG-01~16）：落盘 DATA_DIR/plugins/<id>，此表登记清单与状态。
+CREATE TABLE IF NOT EXISTS plugins (
+  id            TEXT PRIMARY KEY,            -- 命名空间 slug: [a-z0-9._-]+
+  name          TEXT NOT NULL,
+  version       TEXT NOT NULL DEFAULT '',
+  author        TEXT NOT NULL DEFAULT '',
+  license       TEXT NOT NULL DEFAULT '',
+  description   TEXT NOT NULL DEFAULT '',
+  icon          TEXT NOT NULL DEFAULT '',
+  sdk           TEXT NOT NULL DEFAULT '',
+  capabilities  TEXT NOT NULL DEFAULT '[]',  -- JSON 数组
+  slots         TEXT NOT NULL DEFAULT '[]',  -- JSON 数组
+  media         TEXT NOT NULL DEFAULT 'both',-- music | audiobook | both
+  manifest      TEXT NOT NULL DEFAULT '{}',  -- 完整 manifest JSON（含 configSchema）
+  path          TEXT NOT NULL,               -- 相对 DATA_DIR 的目录名
+  source        TEXT NOT NULL DEFAULT 'upload', -- upload | url
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  installed_at  INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+
+-- PLG-11：插件配置账号级服务端同步（受部署开关控制）。
+CREATE TABLE IF NOT EXISTS plugin_config (
+  user_id    INTEGER NOT NULL,
+  plugin_id  TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, plugin_id)
+);
+
+-- PLG-12：管理员锁定的插件配置项（全服务器生效，成员端只读）。
+CREATE TABLE IF NOT EXISTS plugin_config_lock (
+  plugin_id  TEXT NOT NULL,
+  key        TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, key)
 );
 `,
 }

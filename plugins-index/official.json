@@ -1,0 +1,20 @@
+{
+  "$schema": "./official.schema.json",
+  "version": 1,
+  "description": "Sonrai 官方插件索引。构建期按此索引预装固定版本插件；URL 安装时也可按此索引拉取。",
+  "plugins": [
+    {
+      "id": "official.galaxy-xmas-tree",
+      "name": "星河圣诞树",
+      "version": "1.0.1",
+      "author": "Sonrai",
+      "license": "MIT",
+      "description": "随音乐呼吸的 3D 粒子圣诞树，程序化生成零外部资源",
+      "media": "music",
+      "repo": "https://github.com/nifanle7/galaxy-xmas-tree-sonrai-plugin",
+      "url": "https://github.com/nifanle7/galaxy-xmas-tree-sonrai-plugin/releases/download/v1.0.1/official.galaxy-xmas-tree-1.0.1.zip",
+      "sha256": "58948e4eb45672653f7b075efc18756e672cc232d76e2ad78dd31832d451c657",
+      "builtin": false
+    }
+  ]
+}

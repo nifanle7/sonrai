@@ -1,8 +1,8 @@
 # Sonrai
 
-> 自托管音乐 + 有声书流媒体服务 —— 跑在自己硬件上的 Apple Music + Audible，为车机浏览器专门优化。
+> 自托管音乐 + 有声书服务 —— 跑在自己硬件上的 Apple Music + Audible，为车机浏览器专门优化。不用担心音乐突然消失，掌握自己的收听数据。
 
-零云依赖、单容器、单数据卷。默认只读你的媒体文件。
+零云依赖、单容器、单数据卷。
 
 源码与发布：<https://github.com/nifanle7/sonrai> · 许可：AGPL-3.0
 
@@ -16,11 +16,17 @@ Sonrai 把 NAS 或任何一台常开的电脑上的**音乐**和**有声书**，
 **几个关键特征：**
 
 - 🧩 **书乐同库**：同时支持音乐和有声书，共用同一套账号、权限、主题、播放器与曲库扫描。
-- 🐳 **Docker 部署**：官方多架构镜像、单容器 + 单数据卷、内置 FFmpeg，不需要 Redis/Postgres/MongoDB。`docker compose up -d` 即可开跑。
+- 🐳 **Docker 部署**：官方多架构镜像、单容器 + 单数据卷、内置 FFmpeg。`docker compose up -d` 即可开跑。
 - 🎧 **体验优先**：精致的全屏沉浸播放页、逐行滚动歌词、车机方向盘实体键控制 —— 目标是像商业流媒体，而不是后台管理面板。
 - 🔌 **开放生态**：兼容 Subsonic / OpenSubsonic API（含 books / chapters / bookmarks 扩展），Symfonium、DSub 等既有客户端可直接连。
 
 **适合谁：** NAS 机主 / 自托管玩家、想给家人开独立账号的家庭、通勤与自驾族、喜欢听书的用户。
+
+## 软件截图
+
+![首页](image/demo1.jpg)
+
+![播放器](image/demo2.jpg)
 
 
 ## 功能一览
@@ -190,7 +196,6 @@ docker run -d --name sonrai --restart unless-stopped \
 
 - **跨设备听书**：进度存服务端，手机 / 电脑 / 车机随时续听。
 - **第三方客户端**：音流 / Symfonium / DSub / musicCP / Audiobook Shell 填 `http://<NAS>:4535` + 账号密码或 API Key（支持 token+salt 登录）。
-- **分享**：歌单 / 专辑 / 书可生成带密码和有效期的链接；书默认只试听第一章。
 
 常用命令：
 
@@ -247,7 +252,7 @@ make multiarch    # linux/amd64,arm64（需 buildx）
 不用。只挂音乐或只挂有声书都能开箱运行，首启向导会自动识别已挂载的目录；未挂载的目录可在设置里添加。
 
 **Q：`.aax` / Audible 加密书能听吗？**
-不能，这是安全与合规边界：不解析、不转码、不播放，也不提供绕过方案。请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
+不能，请在购买平台合法导出为无 DRM 的 MP3/M4B 后再入库。
 
 **Q：第三方客户端登录为什么失败？**
 Sonrai 支持 Subsonic 的 `token+salt`（md5(password+salt)）登录，音流等标准客户端可直接用账号密码连接。
@@ -271,9 +276,11 @@ Sonrai 支持 Subsonic 的 `token+salt`（md5(password+salt)）登录，音流�
 **Q：很多音乐文件没有专辑封面、歌词怎么办？**
 推荐使用 Music Tag Web 进行刮削。
 
-## 许可
+## 开源说明和版权声明
 
-AGPL-3.0。商标与品牌策略另行声明。
+- 欢迎大家体验和使用本开源项目！如果喜欢这个项目，欢迎点一个 Star ⭐ 支持一下！
+- 许可声明：本项目采用AGPL-3.0。商标与品牌策略另行声明。
+- 原创声明：本项目代码与视觉/交互设计均为个人倾心打造。如需基于本项目进行二次创作、转载、视频展示或用于其他场景，请务必明确标注原创来源与作者信息（本 GitHub 仓库和夜航船夫站点https://www.uncoverman.com）；未经授权严禁抹除署名、倒卖或违规商用，侵权必究。
 
 ## 更新日志
 

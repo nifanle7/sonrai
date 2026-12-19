@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, fmtDuration, type Collection } from '../api'
 import type { PlayerState } from '../player'
 import { chapterAt, usePlayer } from '../player'
@@ -12,7 +12,8 @@ import AddToPlaylist from './AddToPlaylist'
 import HeartButton from './HeartButton'
 import HeartbeatButton from './HeartbeatButton'
 import PlaybackError from './PlaybackError'
-import { loadPlayerStyle, savePlayerStyle, PLAYER_STYLES, type PlayerStyle } from './playerStyles'
+import { loadPlayerStyle, savePlayerStyle, playerStyleMetas, isBuiltin, type PlayerStyle } from './playerStyles'
+import { getPlugin, PluginStage, setHostView, onPluginsChanged } from '../plugins/runtime'
 
 // 舞台视图：播放（含多种样式）/ 歌词 / 专辑 / 章节 / 队列
 // 常驻底部控制栏 —— 切换面板或样式时播放器始终在场（FLS-04）。
@@ -23,6 +24,7 @@ export default function FullScreenPlayer() {
   const book: Collection | null = st.contentType === 'audiobook' ? (st.book as Collection | null) : null
   const [stage, setStage] = useState<Stage>('play')
   const [style, setStyle] = useState<PlayerStyle>(loadPlayerStyle)
+  const [, setPluginTick] = useState(0)
   const [styleOpen, setStyleOpen] = useState(false)
   const styleBtnRef = useRef<HTMLButtonElement>(null)
   const stylePickerRef = useRef<HTMLDivElement>(null)
@@ -62,6 +64,28 @@ export default function FullScreenPlayer() {
   }, [lyricItemId, book])
 
   const pickStyle = (s: PlayerStyle) => { setStyle(s); savePlayerStyle(s); setStyleOpen(false) }
+
+  // 把底部 tab 的视图状态同步给插件宿主（松鼠用「歌词」tab 切换歌词布局）。
+  useEffect(() => { setHostView(stage === 'lyrics' ? 'lyrics' : 'play') }, [stage])
+
+  // 外部插件异步加载完成后刷新样式选择器。
+  // 插件异步加载完成后：若用户从未显式选过样式，自动切到首个可用插件，
+  // 让「安装插件后立即生效」，避免挂载时插件尚未注册导致 loadPlayerStyle 拿到内置默认。
+  useEffect(() => onPluginsChanged(() => {
+    setPluginTick((n) => n + 1)
+    const KEY = 'sonrai:playerStyle'
+    if (!localStorage.getItem(KEY)) {
+      const p = playerStyleMetas().find((m) => !isBuiltin(m.id))
+      if (p) setStyle(p.id)
+    }
+  }), [])
+
+  // 插件致命错误：回退到内置黑胶样式，提示用户，避免卡死播放页。
+  // 用稳定引用，避免每次渲染重建回调导致插件 effect 反复重挂。
+  const onPluginFatal = useCallback(() => {
+    setStyle('vinyl'); savePlayerStyle('vinyl')
+    try { showOSD('播放样式插件出错，已切回默认样式') } catch { /* noop */ }
+  }, [])
 
   // 样式选择器：点击外部或 Escape 关闭（与 Select 一致的行为）
   useEffect(() => {
@@ -181,7 +205,11 @@ export default function FullScreenPlayer() {
 
       {styleOpen && (
         <div ref={stylePickerRef} className="style-picker" role="menu" aria-label="播放页样式">
-          {PLAYER_STYLES.map((s) => (
+          {playerStyleMetas().filter((s) => {
+            if (isBuiltin(s.id)) return true
+            const p = getPlugin(s.id)
+            return !!p && (p.manifest.media === 'both' || p.manifest.media === st.contentType)
+          }).map((s) => (
             <button key={s.id} role="menuitemradio" aria-checked={style === s.id}
               className={`style-opt ${style === s.id ? 'is-active' : ''}`} onClick={() => pickStyle(s.id)}>
               <span className="style-ico"><Icon name={s.icon} size={18} /></span>
@@ -193,9 +221,18 @@ export default function FullScreenPlayer() {
 
       <div className="fls-stage">
         {stage === 'play' && (
-          <PlayStage st={st} book={book} style={style} onAlbum={() => setStage('album')} onLyrics={() => setStage('lyrics')} />
+          isBuiltin(style) ? (
+            <PlayStage st={st} book={book} style={style} onAlbum={() => setStage('album')} onLyrics={() => setStage('lyrics')} />
+          ) : getPlugin(style) && (getPlugin(style)!.manifest.media === 'both' || getPlugin(style)!.manifest.media === st.contentType) ? (
+            <PluginStage entry={getPlugin(style)!} onFatal={onPluginFatal} />
+          ) : (
+            <PlayStage st={st} book={book} style="vinyl" onAlbum={() => setStage('album')} onLyrics={() => setStage('lyrics')} />
+          )
         )}
-        {stage === 'lyrics' && !book && <VinylLyricsStage st={st} style={style} />}
+        {stage === 'lyrics' && !book && (isBuiltin(style)
+          ? <VinylLyricsStage st={st} style={style} />
+          : getPlugin(style) ? <PluginStage entry={getPlugin(style)!} onFatal={onPluginFatal} />
+          : <LyricsStage itemId={st.currentItem?.id ?? 0} />)}
         {stage === 'album' && hasAlbum && <AlbumStage collectionId={st.currentItem!.collectionId} onClose={() => setStage('play')} />}
         {stage === 'chapters' && book && <ChaptersStage />}
         {stage === 'bookmarks' && book && <BookmarksStage onJump={() => setStage('play')} />}

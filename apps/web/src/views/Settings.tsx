@@ -3,6 +3,7 @@ import { api, type Library, type User } from '../api'
 import { copyWithToast } from '../clipboard'
 import { SharesPanel } from '../components/ShareDialog'
 import EnrichPanel from '../components/EnrichPanel'
+import PluginsPanel from '../components/PluginsPanel'
 import { syncUserPrefs, syncSilencePrefs, applyReplayGain, syncCrossfade } from '../player'
 import Icon from '../components/Icon'
 import Select from '../components/Select'
@@ -29,26 +30,22 @@ const THEMES = [
 // 设置（VIS-02 主题选择器 + USR-03 偏好 + 管理员曲库管理）
 export default function Settings({ user, onUser }: { user: User; onUser: (u: User) => void }) {
   const [libs, setLibs] = useState<Library[]>([])
-  const [status, setStatus] = useState<string[]>([])
-  const [np, setNp] = useState<{ username: string; device: string }[]>([])
   const [editingLib, setEditingLib] = useState<Library | null>(null)
-  const [tab, setTab] = useState<'common' | 'music' | 'book'>('common')
+  const [tab, setTab] = useState<'common' | 'music' | 'book' | 'plugins'>('common')
   const [version, setVersion] = useState('')
 
   useEffect(() => {
     if (user.isAdmin) void api.libraries().then((l) => setLibs(l || [])).catch(() => {})
     void fetch('/health').then((r) => r.json()).then((h) => {
-      setStatus([`服务 ${h.status} · DB ${h.db ? 'ok' : '×'} · FFmpeg ${h.ffmpeg ? 'ok' : '×'} · 空闲 ${Math.round(h.uptimeSeconds / 60)} 分钟`])
       if (h.version) setVersion(h.version)
     }).catch(() => {})
-    void fetch('/api/v1/me/nowplaying', { credentials: 'same-origin' }).then((r) => r.json()).then((v) => setNp(Array.isArray(v) ? v : [])).catch(() => {})
   }, [user])
 
   return (
     <div>
       <div className="page-head"><h2>设置</h2></div>
       <div className="home-tabs" role="tablist" aria-label="设置分区">
-        {([['common', '通用', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book']] as const).map(([k, label, icon]) => (
+        {([['common', '通用', 'grid'], ['music', '音乐', 'music'], ['book', '有声书', 'book'], ['plugins', '插件', 'style']] as const).map(([k, label, icon]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={`home-tab ${tab === k ? 'is-active' : ''}`}
             onClick={() => setTab(k)}><Icon name={icon} size={15} /> {label}</button>
         ))}
@@ -56,7 +53,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
 
       {/* 通用：主题 */}
       {tab === 'common' && <section className="shelf">
-        <h3>主题（切换即时生效）</h3>
+        <h3>主题</h3>
         <div className="theme-grid">
           {THEMES.map((t) => (
             <button key={t.id} className={`theme-card ${user.theme === t.id ? 'is-active' : ''}`} onClick={async () => {
@@ -84,7 +81,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
 
       {/* 侧栏菜单显隐配置：按音乐/有声书/通用分组，逐项开关 */}
       {tab === 'common' && <section className="shelf nav-config">
-        <h3>侧栏菜单 <span className="page-sub" style={{ fontWeight: 400 }}>按需显示/隐藏，设置即时生效</span></h3>
+        <h3>侧栏菜单</h3>
         {(['common', 'music', 'book'] as NavGroup[]).map((g) => (
           <div key={g} className="nav-config-group">
             <div className="nav-config-title">{NAV_GROUP_LABELS[g]}</div>
@@ -130,7 +127,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
             <input id="autoCloseLyrics" type="checkbox" defaultChecked={lyricsPrefs.autoClose()}
               onChange={(e) => lyricsPrefs.setAutoClose(e.target.checked)} />
           </div>
-          <label>响度归一化（ReplayGain，PLA-07）
+          <label>响度归一化（ReplayGain）
             <Select value={user.replayGainMode || 'off'} ariaLabel="响度归一化"
               onChange={async (mode) => { const u = await api.patchMe({ replaygain_mode: mode }); applyReplayGain(mode as 'off' | 'track' | 'album', u.replayGainPreGain || 0); onUser(u) }}
               options={[{ value: 'off', label: '关闭（bit-perfect 直通）' }, { value: 'track', label: '曲目增益' }, { value: 'album', label: '专辑增益' }]} />
@@ -178,7 +175,12 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
                 <td><span className="chip">{l.contentType}</span></td>
                 <td className="dur">{l.lastScanAt ? new Date(l.lastScanAt * 1000).toLocaleString() : '未扫描'}</td>
                 <td className="dur" style={{ whiteSpace: 'nowrap' }}>
-                  <button className="btn ghost" onClick={() => void api.scanLibrary(l.id, 'full')}>重新扫描</button>{' '}
+                  <button className="btn ghost" onClick={() => void (async () => {
+                    try {
+                      await api.scanLibrary(l.id, 'full')
+                      toast(`已开始重新扫描「${l.name}」，可到「我的进度」查看进度`)
+                    } catch (e) { toast(`扫描失败：${(e as Error).message}`, 'error') }
+                  })()}>重新扫描</button>{' '}
                   <button className="btn ghost" onClick={() => setEditingLib(l)} aria-label="编辑曲库">编辑</button>{' '}
                   <button className="btn ghost" style={{ color: 'var(--danger)' }} onClick={() => {
                     void confirmAction({ title: '删除曲库', message: `删除曲库「${l.name}」？\n该库内的所有专辑/书、章节映射和听书进度都会被删除，不可恢复。`, confirmText: '删除', danger: true })
@@ -191,15 +193,16 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
             ))}</tbody>
           </table>
           <LibraryEditor library={editingLib} onDone={() => { setEditingLib(null); void api.libraries().then(setLibs) }} onCancel={() => setEditingLib(null)} />
-          <p className="page-sub">提示：Docker 部署时把 <code>/music</code>、<code>/audiobooks</code> 以只读方式挂载进容器，再把上面路径填成容器内路径。</p>
+          <details className="path-help">
+            <summary>路径怎么填？（真实路径 vs Docker 路径）</summary>
+            <p>这里要填的是 <b>服务进程能看到的路径</b>，不是你电脑或 NAS 管理界面里的路径：</p>
+            <ul>
+              <li><b>本机直接运行</b>（dev.sh / 二进制）：填电脑上的绝对路径，如 <code>/Users/你/音乐</code>。</li>
+              <li><b>Docker / Compose 部署</b>：填<b>容器内挂载点</b>，即 <code>volumes</code> 里冒号右边的路径，如 <code>/music</code>、<code>/audiobooks</code>；冒号左边（宿主机真实路径）不要填到这里。</li>
+              <li>不确定时：进容器执行 <code>ls /music</code> 能看到歌曲，就填 <code>/music</code>。</li>
+            </ul>
+          </details>
         </section>}
-
-      {tab === 'common' && <section className="shelf">
-        <h3>活跃会话（正在播放）</h3>
-        {np.length ? <ul style={{ color: 'var(--text-2)', fontSize: 14 }}>{np.map((x, i) => <li key={i}>{x.username} · {x.device}</li>)}</ul>
-          : <p className="page-sub">无</p>}
-        {status.map((s) => <p key={s} className="page-sub">{s}</p>)}
-      </section>}
 
       {tab === 'common' && user.isAdmin && <EnrichPanel />}
 
@@ -214,8 +217,13 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
       </section>}
 
       {tab === 'common' && <section className="shelf">
-        <h3>API 密钥（USR-02）</h3>
+        <h3>API 密钥</h3>
         <ApiKeysPanel />
+      </section>}
+
+      {tab === 'plugins' && <section className="shelf">
+        <h3>播放样式插件</h3>
+        <PluginsPanel isAdmin={user.isAdmin} />
       </section>}
 
       {tab === 'common' && (
@@ -236,7 +244,7 @@ export default function Settings({ user, onUser }: { user: User; onUser: (u: Use
               <div><dt>GitHub</dt><dd><a href="https://github.com/nifanle7/sonrai" target="_blank" rel="noopener noreferrer">github.com/nifanle7/sonrai</a></dd></div>
               <div><dt>许可</dt><dd>AGPL-3.0</dd></div>
             </dl>
-            <p className="page-sub about-note">零云依赖、单容器、单数据卷，默认只读你的媒体文件。</p>
+            
           </div>
         </section>
       )}
@@ -298,11 +306,7 @@ function ApiKeysPanel() {
   }
   return (
     <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
-      <p className="page-sub" style={{ margin: 0, lineHeight: 1.7 }}>
-        API Key 可替代账号密码，用于支持 Subsonic / OpenSubsonic 协议的客户端或脚本。
-        在客户端的「密码 / 令牌」栏可直接填写此 Key，也可用 <code>?apiKey=&lt;key&gt;</code> 参数。
-        请妥善保存，创建后只显示一次。
-      </p>
+      <p className="page-sub" style={{ margin: 0 }}>用于 Subsonic 客户端；创建后只显示一次。</p>
       <div style={{ display: 'flex', gap: 8 }}>
         <input className="inp" placeholder="密钥名称，如「手机 Subsonic」" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="btn primary apikey-create" disabled={busy || !name.trim()} onClick={() => void create()}>{busy ? '创建中…' : '创建'}</button>

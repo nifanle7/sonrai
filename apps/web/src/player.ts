@@ -1121,6 +1121,66 @@ function baseMS() {
   if (!('mediaSession' in navigator)) return null
   return navigator.mediaSession
 }
+// 播放样式插件（SDK v1）只读音频分析：复用现有 Web Audio 分析链（ABD-08），
+// 不新建 MediaElementSource（一个 <audio> 只能建一次，否则会导致无声）。
+// 未起播 / 跨域 / CSP 不支持时返回 0，插件据此优雅降级。
+export interface AudioAnalysis {
+  amplitude(): number
+  frequencies(): Uint8Array
+}
+
+export function audioAnalysis(): AudioAnalysis {
+  const empty = new Uint8Array(0)
+  // 按需建分析链：仅插件请求分析且正在播放时建立，避免普通播放多一路 Web Audio 图。
+  const ensure = () => {
+    if (!audio) return
+    if (!analyser && !audioCtx) {
+      try {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!Ctx) return
+        audioCtx = new Ctx()
+        const src = audioCtx.createMediaElementSource(audio)
+        analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 1024
+        analyser.smoothingTimeConstant = 0.75
+        src.connect(analyser)
+        analyser.connect(audioCtx.destination) // 必须接到输出，否则无声
+      } catch { analyser = null }
+    }
+    if (audioCtx?.state === 'suspended') void audioCtx.resume().catch(() => {})
+  }
+  return {
+    amplitude() {
+      ensure()
+      const an = analyser
+      if (!an || !audio || audio.paused || audio.ended) return 0
+      try {
+        if (!silenceBuf) silenceBuf = new Uint8Array(new ArrayBuffer(an.fftSize))
+        an.getByteTimeDomainData(silenceBuf)
+        let sum = 0
+        for (let i = 0; i < silenceBuf.length; i++) {
+          const v = (silenceBuf[i] - 128) / 128
+          sum += v * v
+        }
+        const rms = Math.sqrt(sum / silenceBuf.length)
+        return Math.min(1, rms * 3.2) // 语音 RMS 通常 0.05~0.3 → 0.16~1
+      } catch { return 0 }
+    },
+    frequencies() {
+      ensure()
+      const an = analyser
+      if (!an || !audio || audio.paused || audio.ended) return empty
+      try {
+        if (!silenceBuf || silenceBuf.length !== an.frequencyBinCount) {
+          silenceBuf = new Uint8Array(new ArrayBuffer(an.frequencyBinCount))
+        }
+        an.getByteFrequencyData(silenceBuf)
+        return silenceBuf
+      } catch { return empty }
+    },
+  }
+}
+
 export function chapterAt(chs: Chapter[], sec: number): number {
   for (let i = chs.length - 1; i >= 0; i--) if (sec >= chs[i].startSec) return i
   return 0

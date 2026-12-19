@@ -36,7 +36,9 @@ type User struct {
 	ReplayGainPreGain float64 `json:"replayGainPreGain"` // 前置增益 dB
 	SilenceSkipDB     float64 `json:"silenceSkipDb"`
 	SilenceSkipSec    float64 `json:"silenceSkipSec"`
-	LibraryIDs        []int64 `json:"libraryIds,omitempty"` // 可访问库（USR-01）
+	LibraryIDs        []int64 `json:"libraryIds,omitempty"`  // 可访问库（USR-01）
+	NavHidden         string  `json:"navHidden,omitempty"`   // 侧栏菜单隐藏项（JSON 数组）
+	HomeModules       string  `json:"homeModules,omitempty"` // 首页模块配置（JSON 数组）
 	LastLoginAt       int64   `json:"lastLoginAt"`
 	CreatedAt         int64   `json:"createdAt"`
 }
@@ -150,11 +152,11 @@ func (st *Store) GetUser(id int64) (*User, error) {
 	var isAdmin, cleanFilter int
 	var lastLogin sql.NullInt64
 	err := st.db.QueryRow(`SELECT id,username,name,is_admin,theme,lang,max_bitrate,book_default_rate,book_skip_fwd,book_skip_back,
-		content_rating_max,clean_name_filter,sleep_default_min,silence_skip_db,silence_skip_sec,replaygain_mode,replaygain_pregain,last_login_at,created_at
+		content_rating_max,clean_name_filter,sleep_default_min,silence_skip_db,silence_skip_sec,replaygain_mode,replaygain_pregain,nav_hidden,home_modules,last_login_at,created_at
 		FROM users WHERE id=?`, id).Scan(&u.ID, &u.Username, &u.Name, &isAdmin, &u.Theme, &u.Lang, &u.MaxBitrate,
 		&u.BookDefaultRate, &u.BookSkipFwd, &u.BookSkipBack, &u.ContentRatingMax, &cleanFilter,
 		&u.SleepDefaultMin, &u.SilenceSkipDB, &u.SilenceSkipSec, &u.ReplayGainMode, &u.ReplayGainPreGain,
-		&lastLogin, &u.CreatedAt)
+		&u.NavHidden, &u.HomeModules, &lastLogin, &u.CreatedAt)
 	u.CleanNameFilter = cleanFilter != 0
 	u.LastLoginAt = lastLogin.Int64
 	if err != nil {

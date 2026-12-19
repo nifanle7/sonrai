@@ -141,7 +141,7 @@ export default function Shell({ user, onLogout, onUser }: { user: User; onLogout
       <main className="content" id="main">
         {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
         <button className="btn ghost mobtop" style={{ position: 'fixed', top: 12, left: 12, zIndex: 40 }} onClick={() => setNavOpen(true)} aria-label="打开菜单"><Icon name="list" size={20} /></button>
-        {(view === 'home' || view === '') && <Home />}
+        {(view === 'home' || view === '') && <Home user={user} />}
         {view === 'books' && <Books />}
         {view === 'groups' && <Groups initial={(arg as 'series' | 'author' | 'narrator') || 'series'} />}
         {view === 'music' && <Music />}

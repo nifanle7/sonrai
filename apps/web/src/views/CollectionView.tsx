@@ -111,6 +111,11 @@ function TrackTable({ c }: { c: Collection }) {
   const addNext = usePlayer((s) => s.queueAddNext)
   const items = c.items || []
   const [picker, setPicker] = useState<MediaItem | null>(null)
+  if (!items.length) {
+    return <div className="empty"><div className="big"><Icon name="music" size={40} /></div>
+      <p>这个专辑目前没有可播放的曲目</p>
+      <p className="page-sub">可能文件已移动或删除。到「设置 → 曲库」重新扫描即可更新。</p></div>
+  }
   return (
     <table className="tracks">
       <thead><tr><th className="num">#</th><th>标题</th><th className="dur">时长</th><th /></tr></thead>
