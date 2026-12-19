@@ -40,9 +40,14 @@ const failures = []
 let checked = 0
 for (const [url, name] of tarballs) {
   const file = url.slice(url.indexOf('/-/') + 3)
-  const pkgName = name.startsWith('@') ? name.split('/')[1] : name
-  const version = file.replace(`${pkgName}-`, '').replace(/\.tgz$/, '')
-  const metaUrl = `${REGISTRY}/${encodeURIComponent(name).replace('%2F', '/')}`
+  // name 可能是嵌套路径（wrap-ansi/node_modules/string-width）或 scope 包（@babel/code-frame）。
+  // 真实包名（用于 registry 元数据 URL）：scope 包取 @scope/pkg，其余取最后一段。
+  const segments = name.split('/')
+  const realName = segments[0].startsWith('@') ? segments.slice(0, 2).join('/') : segments.at(-1)
+  // 短名（用于从 tarball 文件名提取版本）：scope 包去掉 @scope/ 前缀。
+  const shortName = realName.startsWith('@') ? realName.split('/')[1] : realName
+  const version = file.replace(`${shortName}-`, '').replace(/\.tgz$/, '')
+  const metaUrl = `${REGISTRY}/${realName}`
   try {
     const res = await fetch(metaUrl)
     if (!res.ok) { failures.push(`${name}@${version} — registry 返回 ${res.status}`); continue }
